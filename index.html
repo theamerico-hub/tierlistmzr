@@ -315,7 +315,7 @@ input[type=text]:focus{box-shadow:0 0 0 3px rgba(108,140,255,.18)}
       <div id="boardWrap"><div id="board"></div></div>
 
       <div class="section" id="poolSection">
-        <h3>Acervo da sala (desta aba) <span id="poolHint">— arraste para uma categoria</span></h3>
+        <h3>Meu acervo (desta aba) <span id="poolHint">— arraste para uma categoria</span></h3>
         <div id="pool"></div>
       </div>
 
@@ -374,7 +374,8 @@ function toast(msg, img){
 }
 function freshTiers(){ return DEFAULT_TIERS.map(t => ({id:uid(), nome:t.nome, cor:t.cor, itens:[]})); }
 function normKey(t, a){ return (String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'')) + '|' + (a||''); }
-const itensCat = () => itens.filter(f => (f.categoria || 'tela') === cat);
+// acervo individual: cada pessoa só vê e usa os itens que ela mesma adicionou
+const itensCat = () => itens.filter(f => (f.categoria || 'tela') === cat && f.adicionado_por === me);
 const tiersOf = (c, p) => listas[LK(c, p)] || [];
 
 /* ================= INÍCIO ================= */
@@ -443,7 +444,7 @@ function subscribe(){
         if (!itens.find(x=>x.id===p.new.id)){
           itens.push(p.new); marcaNovo(p.new.id);
           if (p.new.adicionado_por && p.new.adicionado_por !== me)
-            toast(`${p.new.adicionado_por} adicionou "${p.new.titulo}"${(p.new.categoria||'tela') !== cat ? ' em ' + CATS[p.new.categoria] : ''}`, p.new.poster);
+            toast(`${p.new.adicionado_por} adicionou "${p.new.titulo}" ao acervo dele(a)`, p.new.poster);
         }
       }
       else if (p.eventType === 'DELETE'){ itens = itens.filter(x => x.id !== p.old.id); }
@@ -640,7 +641,7 @@ function renderPool(){
     b.onclick = async e => {
       e.stopPropagation();
       const id = b.closest('.film').dataset.id; const f = itemById(id);
-      if (!confirm(`Remover "${f.titulo}" do acervo da sala? Some para todo mundo.`)) return;
+      if (!confirm(`Remover "${f.titulo}" do seu acervo? Ele também sai das suas categorias.`)) return;
       const { error } = await sb.from('tier_filmes').delete().eq('id', id);
       if (error) return toast('Erro: ' + error.message);
       itens = itens.filter(x => x.id !== id); render();
@@ -891,7 +892,7 @@ $('q').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); doSearch()
 $('q').oninput = () => { clearTimeout(buscaTimer); buscaTimer = setTimeout(doSearch, 400); };
 
 async function addItem(r, el){
-  if (itensCat().some(f => normKey(f.titulo, f.ano) === normKey(r.titulo, r.ano))) return toast('Esse já está no acervo');
+  if (itensCat().some(f => normKey(f.titulo, f.ano) === normKey(r.titulo, r.ano))) return toast('Esse já está no seu acervo');
   if (el) el.classList.add('added');
   const { data, error } = await sb.from('tier_filmes').insert({
     sala_id: sala.id, categoria: cat, tipo: r.tipo || (cat === 'jogos' ? 'jogo' : null),
