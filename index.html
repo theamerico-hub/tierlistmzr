@@ -76,6 +76,9 @@ input[type=text]:focus{border-color:var(--acc)}
 .film:hover .tip{opacity:1}
 .film .del{position:absolute;top:2px;right:2px;width:18px;height:18px;padding:0;border-radius:50%;background:rgba(0,0,0,.75);color:#fff;font-size:11px;line-height:18px;display:none}
 #pool .film:hover .del{display:block}
+.film .rm{position:absolute;top:2px;right:2px;width:18px;height:18px;padding:0;border-radius:50%;background:rgba(0,0,0,.75);color:#fff;font-size:11px;line-height:18px;display:none;border:0;cursor:pointer}
+#board:not(.readonly) .film:hover .rm{display:block}
+#pool .film .usos{position:absolute;left:2px;top:2px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--acc,#6c8cff);color:#fff;font-size:10px;line-height:16px;text-align:center;font-weight:700}
 .film.sortable-ghost{opacity:.35}
 .readonly .film{cursor:default}
 
@@ -312,7 +315,7 @@ input[type=text]:focus{box-shadow:0 0 0 3px rgba(108,140,255,.18)}
       <div id="boardWrap"><div id="board"></div></div>
 
       <div class="section" id="poolSection">
-        <h3>Acervo da sala (desta aba) <span id="poolHint">— arraste para uma tier</span></h3>
+        <h3>Acervo da sala (desta aba) <span id="poolHint">— arraste para uma categoria</span></h3>
         <div id="pool"></div>
       </div>
 
@@ -483,6 +486,20 @@ function scheduleSave(c = cat, delay = 500){
   }, delay);
 }
 
+function flushSaves(){
+  for (const c of Object.keys(saveTimers)){
+    if (!saveTimers[c] || !sala) continue;
+    clearTimeout(saveTimers[c]); saveTimers[c] = null;
+    fetch(SUPABASE_URL + '/rest/v1/tier_listas?on_conflict=sala_id,pessoa,categoria', {
+      method: 'POST', keepalive: true,
+      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify({ sala_id: sala.id, pessoa: me, categoria: c, tiers: myTiers[c], updated_at: new Date().toISOString() })
+    });
+  }
+}
+window.addEventListener('pagehide', flushSaves);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSaves(); });
+
 /* ================= ABAS E VIEWS ================= */
 function setCat(c){
   cat = c;
@@ -544,12 +561,14 @@ function renderNav(){
 
 const itemById = id => itens.find(f => f.id === id);
 
-function itemCard(f, canDelete){
+function itemCard(f, canDelete, canRemove, usos){
   const tipo = TIPO_LABEL[f.tipo] ? ' · ' + TIPO_LABEL[f.tipo] : '';
   const img = f.poster ? `<img src="${esc(f.poster)}" alt="" crossorigin="anonymous" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=noimg>'+this.parentNode.title+'</div>'">` : `<div class="noimg">${esc(f.titulo)}</div>`;
   return `<div class="film ${novos.has(f.id) ? 'novo' : ''}" data-id="${f.id}" title="${esc(f.titulo)}${f.ano?' ('+esc(f.ano)+')':''}${esc(tipo)}${f.adicionado_por?' — por '+esc(f.adicionado_por):''}">
     ${img}<div class="tip">${esc(f.titulo)}${f.ano?' ('+esc(f.ano)+')':''}</div>
-    ${canDelete?'<button class="del" title="Remover do acervo">✕</button>':''}</div>`;
+    ${canDelete?'<button class="del" title="Remover do acervo">✕</button>':''}
+    ${canRemove?'<button class="rm" title="Tirar desta categoria">✕</button>':''}
+    ${usos?`<span class="usos" title="Está em ${usos} categoria(s)">${usos}</span>`:''}</div>`;
 }
 
 function renderBoard(tiers, editable){
@@ -559,7 +578,7 @@ function renderBoard(tiers, editable){
   board.innerHTML = tiers.map(t => `
     <div class="tier" data-tid="${t.id}">
       <div class="tlabel" style="background:${esc(t.cor)}" ${editable?'contenteditable="true" spellcheck="false" title="Clique para renomear"':''}>${esc(t.nome)}</div>
-      <div class="titems">${(t.itens||[]).map(itemById).filter(Boolean).map(f => itemCard(f,false)).join('')}</div>
+      <div class="titems">${(t.itens||[]).map(itemById).filter(Boolean).map(f => itemCard(f,false,editable)).join('')}</div>
       ${editable ? `<div class="tctrl">
         <input type="color" value="${esc(t.cor)}" title="Cor">
         <button data-a="up" title="Subir">▲</button>
@@ -588,23 +607,33 @@ function renderBoard(tiers, editable){
       } else return;
       scheduleSave(); render();
     });
-    sortables.push(makeSortable(row.querySelector('.titems')));
+    row.querySelectorAll('.rm').forEach(b => {
+      b.onpointerdown = e => e.stopPropagation();
+      b.onclick = e => {
+        e.stopPropagation();
+        const id = b.closest('.film').dataset.id;
+        t.itens = (t.itens||[]).filter(x => x !== id);
+        scheduleSave(); render();
+      };
+    });
+    sortables.push(makeSortable(row.querySelector('.titems'), false));
   });
 }
 
 function poolInfo(){
-  const used = new Set(myTiers[cat].flatMap(t => t.itens || []));
+  const usos = {};
+  myTiers[cat].forEach(t => new Set(t.itens || []).forEach(id => usos[id] = (usos[id]||0) + 1));
   const todos = itensCat();
-  return { livres: todos.filter(f => !used.has(f.id)), total: todos.length };
+  return { todos, usos, semTier: todos.filter(f => !usos[f.id]).length, total: todos.length };
 }
 function updatePoolHint(){
-  const { livres, total } = poolInfo();
-  $('poolHint').textContent = total ? `— ${livres.length} sem tier · ${total} no total · arraste para uma tier` : '— vazio: pesquise lá em cima e clique para adicionar';
+  const { semTier, total } = poolInfo();
+  $('poolHint').textContent = total ? `— ${semTier} sem categoria · ${total} no total · arraste quantas vezes quiser (o mesmo filme pode ir em várias categorias)` : '— vazio: pesquise lá em cima e clique para adicionar';
 }
 function renderPool(){
-  const { livres } = poolInfo();
+  const { todos, usos } = poolInfo();
   const pool = $('pool');
-  pool.innerHTML = livres.map(f => itemCard(f, true)).join('');
+  pool.innerHTML = todos.map(f => itemCard(f, true, false, usos[f.id])).join('');
   updatePoolHint();
   pool.querySelectorAll('.del').forEach(b => {
     b.onpointerdown = e => e.stopPropagation();
@@ -617,21 +646,22 @@ function renderPool(){
       itens = itens.filter(x => x.id !== id); render();
     };
   });
-  sortables.push(makeSortable(pool));
+  sortables.push(makeSortable(pool, true));
 }
 
-function makeSortable(el){
+function makeSortable(el, isPool){
   return Sortable.create(el, {
-    group: 'tier-' + cat, animation: 120, filter: '.del', preventOnFilter: false,
+    group: { name: 'tier-' + cat, pull: isPool ? 'clone' : true, put: true },
+    sort: !isPool, animation: 120, filter: '.del,.rm', preventOnFilter: false,
     delay: 120, delayOnTouchOnly: true, ghostClass: 'sortable-ghost', chosenClass: 'sortable-chosen', dragClass: 'sortable-drag',
     onMove: evt => { document.querySelectorAll('.alvo').forEach(x => x !== evt.to && x.classList.remove('alvo')); evt.to.classList.add('alvo'); },
     onEnd: () => {
       document.querySelectorAll('.alvo').forEach(x => x.classList.remove('alvo'));
       myTiers[cat].forEach(t => {
         const row = document.querySelector(`.tier[data-tid="${t.id}"] .titems`);
-        if (row) t.itens = [...row.querySelectorAll('.film')].map(x => x.dataset.id);
+        if (row) t.itens = [...new Set([...row.querySelectorAll('.film')].map(x => x.dataset.id))];
       });
-      scheduleSave(); renderNav(); updatePoolHint();
+      scheduleSave(); setTimeout(render, 0);
     }
   });
 }
