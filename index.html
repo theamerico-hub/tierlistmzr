@@ -485,7 +485,7 @@ function poolInfo(){
 }
 function updatePoolHint(){
   const { livres, total } = poolInfo();
-  $('poolHint').textContent = total ? `— ${livres.length} sem tier · ${total} no total · arraste para uma tier` : '— vazio: pesquise aqui embaixo e clique para adicionar';
+  $('poolHint').textContent = total ? `— ${livres.length} sem tier · ${total} no total · arraste para uma tier` : '— vazio: pesquise lá em cima e clique para adicionar';
 }
 function renderPool(){
   const { livres } = poolInfo();
@@ -605,19 +605,23 @@ async function buscaWiki(q, template, tipo){
 
 // Título em português: acha a página na Wikipédia PT e pega a capa pela versão em inglês
 async function buscaWikiPT(q, tipoPadrao){
-  const d = await getJSON('https://pt.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=6&prop=langlinks&lllang=en&gsrsearch=' + encodeURIComponent(q));
+  const d = await getJSON('https://pt.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=8&prop=langlinks|description&lllang=en&gsrsearch=' + encodeURIComponent(q));
   const pages = Object.values((d.query && d.query.pages) || {}).sort((a,b) => a.index - b.index).filter(p => p.langlinks);
   if (!pages.length) return [];
-  const pt = {}; pages.forEach(p => pt[p.langlinks[0]['*']] = p.title);
-  const e = await getJSON('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&prop=pageimages&piprop=thumbnail&pithumbsize=400&pilicense=any&redirects=1&titles='
+  const pt = {}; pages.forEach(p => pt[p.langlinks[0]['*']] = p);
+  const e = await getJSON('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&prop=pageimages|description&piprop=thumbnail&pithumbsize=400&pilicense=any&redirects=1&titles='
     + encodeURIComponent(Object.keys(pt).join('|')));
+  // segue normalizações/redirecionamentos para achar o título em português de cada página
+  const volta = {}; [...((e.query && e.query.normalized) || []), ...((e.query && e.query.redirects) || [])].forEach(r => volta[r.to] = volta[r.from] || r.from);
   return Object.values((e.query && e.query.pages) || {}).filter(p => p.thumbnail).map(p => {
-    const nomePt = pt[p.title] || p.title;
+    const orig = pt[p.title] || pt[volta[p.title]] || pt[volta[volta[p.title]]];
+    const tipo = classifica((p.description || '') + ' ' + ((orig && orig.description) || '') + ' ' + p.title);
+    if (!tipo) return null;
+    const nomePt = orig ? orig.title : p.title;
     const m = nomePt.match(/^(.*?)\s*\(([^)]*)\)$/);
-    const ano = ((m && m[2]) || p.title).match(/\b(19|20)\d{2}\b/);
-    const tipo = /video game|jogo/i.test(p.title + nomePt) ? 'jogo' : /TV series|série|minissérie/i.test(p.title + nomePt) ? 'serie' : /anime|manga/i.test(p.title + nomePt) ? 'anime' : /film|filme/i.test(p.title + nomePt) ? 'filme' : tipoPadrao;
+    const ano = (((m && m[2]) || '') + ' ' + (p.description || '')).match(/\b(19|20)\d{2}\b/);
     return { titulo: m ? m[1] : nomePt, ano: ano ? ano[0] : '', tipo, poster: p.thumbnail.source.split('?')[0] };
-  }).filter(r => cat === 'jogos' ? r.tipo === 'jogo' : r.tipo !== 'jogo');
+  }).filter(Boolean);
 }
 
 // Autocompletar da Wikipédia: rápido e aceita palavra pela metade ("god of w", "poderoso che")
