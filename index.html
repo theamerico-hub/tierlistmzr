@@ -279,6 +279,7 @@ input[type=text]:focus{box-shadow:0 0 0 3px rgba(108,140,255,.18)}
       <span class="status" id="saveStatus"></span>
       <button class="small" id="addTier">+ Linha</button>
       <button class="small" id="resetTiers">Resetar tiers</button>
+      <button class="small" id="saveRoomTiers" title="Quem entrar na sala já recebe essas categorias">📌 Salvar categorias na sala</button>
       <button class="small" id="download">⬇ Baixar imagem</button>
     </div>
 
@@ -372,7 +373,10 @@ function toast(msg, img){
   t.appendChild(document.createTextNode(msg)); box.appendChild(t);
   setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 2800);
 }
-function freshTiers(){ return DEFAULT_TIERS.map(t => ({id:uid(), nome:t.nome, cor:t.cor, itens:[]})); }
+// categorias padrão: as salvas na sala (se houver) ou S, A, B, C, D
+const padraoSala = c => { const p = sala && sala.tiers_padrao && sala.tiers_padrao[c]; return Array.isArray(p) && p.length ? p : null; };
+function freshTiers(c = cat){ return (padraoSala(c) || DEFAULT_TIERS).map(t => ({id:uid(), nome:t.nome, cor:t.cor, itens:[]})); }
+const ehPadraoVazio = tiers => (tiers||[]).every(t => !(t.itens||[]).length) && tiers.map(t => t.nome).join('|') === DEFAULT_TIERS.map(t => t.nome).join('|');
 function normKey(t, a){ return (String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'')) + '|' + (a||''); }
 // acervo individual: cada pessoa só vê e usa os itens que ela mesma adicionou
 const itensCat = () => itens.filter(f => (f.categoria || 'tela') === cat && f.adicionado_por === me);
@@ -431,8 +435,10 @@ async function loadAll(){
   (l.data || []).forEach(r => listas[LK(r.categoria || 'tela', r.pessoa)] = r.tiers);
   for (const c of Object.keys(CATS)){
     const mine = listas[LK(c, me)];
-    myTiers[c] = mine ? structuredClone(mine) : freshTiers();
-    if (!mine){ listas[LK(c, me)] = myTiers[c]; scheduleSave(c, 0); }
+    // lista nova, ou ainda vazia com S/A/B/C/D, recebe as categorias da sala
+    const usaSala = !mine || (padraoSala(c) && ehPadraoVazio(mine));
+    myTiers[c] = usaSala ? freshTiers(c) : structuredClone(mine);
+    if (usaSala){ listas[LK(c, me)] = myTiers[c]; scheduleSave(c, 0); }
   }
 }
 
@@ -531,7 +537,7 @@ function render(){
   const isGroup = view === 'group', mine = view === 'me';
   $('viewBoard').classList.toggle('hidden', isGroup);
   $('viewGroup').classList.toggle('hidden', !isGroup);
-  ['addTier','resetTiers'].forEach(id => $(id).classList.toggle('hidden', !mine));
+  ['addTier','resetTiers','saveRoomTiers'].forEach(id => $(id).classList.toggle('hidden', !mine));
   $('download').classList.toggle('hidden', isGroup);
   $('poolSection').classList.toggle('hidden', !mine);
   $('searchSection').classList.toggle('hidden', !mine);
@@ -919,8 +925,18 @@ $('addTier').onclick = () => {
   scheduleSave(); render();
 };
 $('resetTiers').onclick = () => {
-  if (!confirm('Voltar para S, A, B, C, D nesta aba e devolver tudo pro acervo?')) return;
+  const nomes = padraoSala(cat) ? 'as categorias da sala' : 'S, A, B, C, D';
+  if (!confirm(`Voltar para ${nomes} nesta aba e devolver tudo pro acervo?`)) return;
   myTiers[cat] = freshTiers(); scheduleSave(); render();
+};
+$('saveRoomTiers').onclick = async () => {
+  const nomes = myTiers[cat].map(t => t.nome);
+  if (!confirm(`Salvar estas ${nomes.length} categorias como padrão da sala (aba ${CATS[cat]})?\n\n${nomes.join(', ')}\n\nQuem entrar na sala já começa com elas. As listas que os outros já montaram não mudam.`)) return;
+  const padrao = { ...(sala.tiers_padrao || {}), [cat]: myTiers[cat].map(t => ({ nome: t.nome, cor: t.cor })) };
+  const { error } = await sb.from('tier_salas').update({ tiers_padrao: padrao }).eq('id', sala.id);
+  if (error) return toast('Erro ao salvar: ' + error.message);
+  sala.tiers_padrao = padrao;
+  toast('📌 Categorias salvas na sala');
 };
 $('copyLink').onclick = async () => {
   const link = location.origin + location.pathname + '?sala=' + sala.id;
