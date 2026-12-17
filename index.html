@@ -209,7 +209,8 @@ details summary{cursor:pointer}
           <input type="text" id="q" placeholder="Ex.: O Poderoso Chefão, Breaking Bad, Naruto...">
           <button class="primary" id="qBtn">Buscar</button>
         </div>
-        <div id="results"></div>
+        <div class="status" id="searchStatus" style="margin-top:8px;min-height:16px"></div>
+        <div id="results" style="margin-top:4px"></div>
         <details>
           <summary>Não achou? Adicionar manualmente</summary>
           <div class="row" style="margin-top:8px;flex-wrap:wrap">
@@ -372,7 +373,7 @@ function setCat(c){
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.cat === c));
   $('types').classList.toggle('hidden', c !== 'tela');
   $('q').placeholder = c === 'jogos' ? 'Ex.: God of War, Zelda, Minecraft, GTA San Andreas...' : 'Ex.: O Poderoso Chefão, Breaking Bad, Naruto...';
-  $('q').value = ''; lastResults = []; $('results').innerHTML = '';
+  $('q').value = ''; lastResults = []; $('results').innerHTML = ''; $('searchStatus').textContent = ''; buscaSeq++;
   render();
 }
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => setCat(b.dataset.cat));
@@ -543,14 +544,14 @@ function renderGroup(){
 function jsonp(url){
   return new Promise((resolve, reject) => {
     const cb = 'cb_' + uid(); const s = document.createElement('script');
-    const timer = setTimeout(() => { cleanup(); reject(new Error('timeout')); }, 9000);
+    const timer = setTimeout(() => { cleanup(); reject(new Error('timeout')); }, 6000);
     function cleanup(){ clearTimeout(timer); delete window[cb]; s.remove(); }
     window[cb] = d => { cleanup(); resolve(d); };
     s.onerror = () => { cleanup(); reject(new Error('falha')); };
     s.src = url + '&callback=' + cb; document.head.appendChild(s);
   });
 }
-async function getJSON(url, ms = 9000){
+async function getJSON(url, ms = 6000){
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
   try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); }
   finally { clearTimeout(t); }
@@ -577,7 +578,7 @@ async function buscaSeries(q){
 }
 // Animes: Jikan (MyAnimeList)
 async function buscaAnimes(q){
-  const d = await getJSON('https://api.jikan.moe/v4/anime?sfw=true&limit=12&q=' + encodeURIComponent(q), 7000);
+  const d = await getJSON('https://api.jikan.moe/v4/anime?sfw=true&limit=12&q=' + encodeURIComponent(q), 5000);
   return (d.data || []).map(a => ({
     titulo: a.title_english || a.title, ano: a.year ? String(a.year) : ((a.aired && a.aired.from) || '').slice(0,4), tipo: 'anime',
     poster: (a.images && (a.images.webp?.large_image_url || a.images.jpg?.large_image_url || a.images.jpg?.image_url)) || ''
@@ -613,39 +614,98 @@ async function buscaWikiPT(q, tipoPadrao){
   }).filter(r => cat === 'jogos' ? r.tipo === 'jogo' : r.tipo !== 'jogo');
 }
 
-async function doSearch(){
-  const q = $('q').value.trim(); if (!q) return;
-  $('results').innerHTML = '<div class="empty">Buscando…</div>';
-  const fontes = [];
+// Autocompletar da Wikipédia: rápido e aceita palavra pela metade ("god of w", "poderoso che")
+function classifica(desc){
+  if (/video game|jogo eletr|videojogo/i.test(desc)) return 'jogo';
+  if (/anime|manga|mangá/i.test(desc)) return 'anime';
+  if (/\bfilm\b|filme/i.test(desc)) return 'filme';
+  if (/television|tv series|web series|miniseries|série|sitcom|soap opera|telenovela/i.test(desc)) return 'serie';
+  return null;
+}
+async function buscaPrefixo(q, lang){
+  const d = await getJSON(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=prefixsearch&gpslimit=20&redirects=1`
+    + `&prop=pageimages|description${lang === 'pt' ? '|langlinks&lllang=en' : ''}&piprop=thumbnail&pithumbsize=400&pilicense=any&gpssearch=` + encodeURIComponent(q), 5000);
+  let pages = Object.values((d.query && d.query.pages) || {}).sort((x,y) => x.index - y.index)
+    .map(p => ({ p, tipo: classifica((p.description || '') + ' ' + p.title) })).filter(x => x.tipo);
+  if (lang === 'pt'){
+    // a Wikipédia PT quase não tem capa: busca a imagem na página em inglês
+    const semImg = pages.filter(x => !x.p.thumbnail && x.p.langlinks);
+    if (semImg.length){
+      const e = await getJSON('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&prop=pageimages&piprop=thumbnail&pithumbsize=400&pilicense=any&titles='
+        + encodeURIComponent(semImg.map(x => x.p.langlinks[0]['*']).join('|')), 5000);
+      const img = {}; Object.values((e.query && e.query.pages) || {}).forEach(p => { if (p.thumbnail) img[p.title] = p.thumbnail; });
+      semImg.forEach(x => { x.p.thumbnail = img[x.p.langlinks[0]['*']]; });
+    }
+  }
+  return pages.filter(x => x.p.thumbnail).map(({p, tipo}) => {
+    const m = p.title.match(/^(.*?)\s*\(([^)]*)\)$/);
+    const ano = (((m && m[2]) || '') + ' ' + (p.description || '')).match(/\b(19|20)\d{2}\b/);
+    return { titulo: m ? m[1] : p.title, ano: ano ? ano[0] : '', tipo, poster: p.thumbnail.source.split('?')[0] };
+  });
+}
+
+const cacheBusca = new Map();
+let buscaSeq = 0, buscaTimer = null;
+
+function relevancia(r, qn){
+  const t = normKey(r.titulo, '').slice(0, -1);
+  if (t === qn) return 0;
+  if (t.startsWith(qn)) return 1;
+  if (t.includes(qn)) return 2;
+  return 3;
+}
+
+function doSearch(){
+  clearTimeout(buscaTimer);
+  const q = $('q').value.trim();
+  const seq = ++buscaSeq;
+  if (q.length < 2){ lastResults = []; $('results').innerHTML = ''; $('searchStatus').textContent = ''; return; }
+  const chave = cat + '|' + tipoBusca + '|' + q.toLowerCase();
+  if (cacheBusca.has(chave)){ lastResults = cacheBusca.get(chave); $('searchStatus').textContent = ''; renderResults(true); return; }
+
+  const t = tipoBusca, quer = tipo => cat === 'jogos' ? tipo === 'jogo' : (tipo !== 'jogo' && (t === 'tudo' || tipo === t));
+  const fontes = [ buscaPrefixo(q, 'en'), buscaPrefixo(q, 'pt') ];   // rápidas, chegam primeiro
+  if (q.length >= 3) fontes.push(buscaWikiPT(q, cat === 'jogos' ? 'jogo' : (t === 'tudo' ? 'filme' : t)));  // título em PT no meio do nome
   if (cat === 'jogos'){
     fontes.push(buscaWiki(q, 'Infobox video game', 'jogo'));
-    fontes.push(buscaWikiPT(q, 'jogo'));
   } else {
-    const t = tipoBusca;
-    fontes.push(buscaWikiPT(q, t === 'tudo' ? 'filme' : t));
-    if (t === 'tudo') fontes.push(buscaWiki(q, 'Infobox film', 'filme'));
-    if (t === 'tudo' || t === 'filme') fontes.push(buscaFilmes(q));
+    if (t === 'tudo' || t === 'filme') fontes.push(buscaFilmes(q), buscaWiki(q, 'Infobox film', 'filme'));
     if (t === 'tudo' || t === 'serie') fontes.push(buscaSeries(q));
     if (t === 'tudo' || t === 'anime') fontes.push(buscaAnimes(q));
-    if (t === 'filme') fontes.push(buscaWiki(q, 'Infobox film', 'filme'));
     if (t === 'serie') fontes.push(buscaWiki(q, 'Infobox television', 'serie'));
     if (t === 'anime') fontes.push(buscaWiki(q, 'Infobox animanga/Header', 'anime'));
   }
-  const res = await Promise.allSettled(fontes);
-  // intercala os resultados das fontes para não ficar só de uma
-  const listasR = res.filter(r => r.status === 'fulfilled').map(r => r.value);
-  const out = [], seen = new Set();
-  for (let i = 0; i < 40; i++) listasR.forEach(l => { const r = l[i]; if (!r || !r.titulo) return;
-    const k = normKey(r.titulo, r.ano); if (seen.has(k)) return; seen.add(k); out.push(r); });
-  lastResults = out.slice(0, 36);
-  if (!lastResults.length){
-    $('results').innerHTML = '<div class="empty">Nada encontrado. Tenta o nome em inglês, outro tipo, ou adiciona manualmente aqui embaixo.</div>';
-    return;
-  }
-  renderResults();
+
+  const qn = normKey(q, '').slice(0, -1);
+  const acc = [], vistos = new Map();       // título normalizado -> anos já vistos
+  let pendentes = fontes.length;
+  $('searchStatus').textContent = 'Buscando…';
+  if (!lastResults.length) $('results').innerHTML = '';
+
+  const junta = lista => {
+    if (seq !== buscaSeq) return;           // o usuário já digitou outra coisa
+    (lista || []).forEach(r => {
+      if (!r || !r.titulo || !quer(r.tipo)) return;
+      const k = normKey(r.titulo, ''), anos = vistos.get(k);
+      if (anos && (!r.ano || anos.has('') || anos.has(r.ano))) return;   // repetido
+      (anos || vistos.set(k, new Set()).get(k)).add(r.ano || '');
+      acc.push(r);
+    });
+    acc.forEach((r, i) => r._o ??= i);
+    lastResults = [...acc].sort((a, b) => relevancia(a, qn) - relevancia(b, qn) || a._o - b._o).slice(0, 30);
+    renderResults(true);
+  };
+  fontes.forEach(f => f.then(junta, () => {}).finally(() => {
+    if (seq !== buscaSeq) return;
+    if (--pendentes === 0){
+      $('searchStatus').textContent = '';
+      cacheBusca.set(chave, lastResults);
+      if (!lastResults.length) $('results').innerHTML = '<div class="empty">Nada encontrado. Tenta o nome em inglês, outro tipo, ou adiciona manualmente aqui embaixo.</div>';
+    }
+  }));
 }
-function renderResults(){
-  if (!lastResults.length) return;
+function renderResults(force){
+  if (!lastResults.length){ if (force) $('results').innerHTML = ''; return; }
   const have = new Set(itensCat().map(f => normKey(f.titulo, f.ano)));
   $('results').innerHTML = lastResults.map((r, i) => `
     <div class="res ${have.has(normKey(r.titulo, r.ano)) ? 'added' : ''}" data-i="${i}">
@@ -656,7 +716,8 @@ function renderResults(){
   $('results').querySelectorAll('.res:not(.added)').forEach(el => el.onclick = () => addItem(lastResults[+el.dataset.i], el));
 }
 $('qBtn').onclick = doSearch;
-$('q').onkeydown = e => { if (e.key === 'Enter') doSearch(); };
+$('q').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); doSearch(); } };
+$('q').oninput = () => { clearTimeout(buscaTimer); buscaTimer = setTimeout(doSearch, 300); };
 
 async function addItem(r, el){
   if (itensCat().some(f => normKey(f.titulo, f.ano) === normKey(r.titulo, r.ano))) return toast('Esse já está no acervo');
