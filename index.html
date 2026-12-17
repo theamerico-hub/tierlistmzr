@@ -437,6 +437,25 @@ function toast(msg, img){
 // categorias padrão: as salvas na sala (se houver) ou S, A, B, C, D
 const padraoSala = c => { const p = sala && sala.tiers_padrao && sala.tiers_padrao[c]; return Array.isArray(p) && p.length ? p : null; };
 function freshTiers(c = cat){ return (padraoSala(c) || DEFAULT_TIERS).map(t => ({id:uid(), nome:t.nome, cor:t.cor, itens:[]})); }
+const normNome = n => String(n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+// acrescenta na lista da pessoa as categorias da sala que ela ainda não tem (não apaga nada, não mexe nos filmes)
+function juntaPadrao(tiers, c){
+  const pad = padraoSala(c); if (!pad) return false;
+  let mudou = false;
+  pad.forEach((pt, i) => {
+    const tem = new Set(tiers.map(t => normNome(t.nome)));
+    if (tem.has(normNome(pt.nome))) return;
+    // coloca logo depois da categoria anterior do padrão, se existir
+    let pos = tiers.length;
+    for (let j = i - 1; j >= 0; j--){
+      const k = tiers.findIndex(t => normNome(t.nome) === normNome(pad[j].nome));
+      if (k >= 0){ pos = k + 1; break; }
+    }
+    tiers.splice(pos, 0, { id: uid(), nome: pt.nome, cor: pt.cor, itens: [] });
+    mudou = true;
+  });
+  return mudou;
+}
 const ehPadraoVazio = tiers => (tiers||[]).every(t => !(t.itens||[]).length) && tiers.map(t => t.nome).join('|') === DEFAULT_TIERS.map(t => t.nome).join('|');
 function normKey(t, a){ return (String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'')) + '|' + (a||''); }
 // acervo individual: cada pessoa só vê e usa os itens que ela mesma adicionou
@@ -500,6 +519,7 @@ async function loadAll(){
     const usaSala = !mine || (padraoSala(c) && ehPadraoVazio(mine));
     myTiers[c] = usaSala ? freshTiers(c) : structuredClone(mine);
     if (usaSala){ listas[LK(c, me)] = myTiers[c]; scheduleSave(c, 0); }
+    else if (juntaPadrao(myTiers[c], c)){ scheduleSave(c, 0); }
   }
 }
 
@@ -516,6 +536,13 @@ function subscribe(){
       }
       else if (p.eventType === 'DELETE'){ itens = itens.filter(x => x.id !== p.old.id); }
       render();
+    })
+    .on('postgres_changes', {event:'UPDATE', schema:'public', table:'tier_salas', filter:'id=eq.' + sala.id}, p => {
+      if (!p.new) return;
+      sala = { ...sala, ...p.new };
+      let novas = false;
+      for (const c of Object.keys(CATS)) if (myTiers[c] && juntaPadrao(myTiers[c], c)){ novas = true; scheduleSave(c, 0); }
+      if (novas){ toast('📌 Categorias novas da sala foram adicionadas na sua lista'); render(); }
     })
     .on('postgres_changes', {event:'*', schema:'public', table:'tier_listas', filter:'sala_id=eq.' + sala.id}, p => {
       const r = p.new; if (!r || !r.pessoa) return;
@@ -992,7 +1019,7 @@ $('resetTiers').onclick = () => {
 };
 $('saveRoomTiers').onclick = async () => {
   const nomes = myTiers[cat].map(t => t.nome);
-  if (!confirm(`Salvar estas ${nomes.length} categorias como padrão da sala (aba ${CATS[cat]})?\n\n${nomes.join(', ')}\n\nQuem entrar na sala já começa com elas. As listas que os outros já montaram não mudam.`)) return;
+  if (!confirm(`Salvar estas ${nomes.length} categorias como padrão da sala (aba ${CATS[cat]})?\n\n${nomes.join(', ')}\n\nQuem entrar na sala já começa com elas, e as categorias que faltarem são acrescentadas na lista de todo mundo (nada é apagado).`)) return;
   const padrao = { ...(sala.tiers_padrao || {}), [cat]: myTiers[cat].map(t => ({ nome: t.nome, cor: t.cor })) };
   const { error } = await sb.from('tier_salas').update({ tiers_padrao: padrao }).eq('id', sala.id);
   if (error) return toast('Erro ao salvar: ' + error.message);
