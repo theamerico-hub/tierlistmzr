@@ -596,14 +596,34 @@ async function buscaWiki(q, template, tipo){
   });
 }
 
+// Título em português: acha a página na Wikipédia PT e pega a capa pela versão em inglês
+async function buscaWikiPT(q, tipoPadrao){
+  const d = await getJSON('https://pt.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=6&prop=langlinks&lllang=en&gsrsearch=' + encodeURIComponent(q));
+  const pages = Object.values((d.query && d.query.pages) || {}).sort((a,b) => a.index - b.index).filter(p => p.langlinks);
+  if (!pages.length) return [];
+  const pt = {}; pages.forEach(p => pt[p.langlinks[0]['*']] = p.title);
+  const e = await getJSON('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&prop=pageimages&piprop=thumbnail&pithumbsize=400&pilicense=any&redirects=1&titles='
+    + encodeURIComponent(Object.keys(pt).join('|')));
+  return Object.values((e.query && e.query.pages) || {}).filter(p => p.thumbnail).map(p => {
+    const nomePt = pt[p.title] || p.title;
+    const m = nomePt.match(/^(.*?)\s*\(([^)]*)\)$/);
+    const ano = ((m && m[2]) || p.title).match(/\b(19|20)\d{2}\b/);
+    const tipo = /video game|jogo/i.test(p.title + nomePt) ? 'jogo' : /TV series|série|minissérie/i.test(p.title + nomePt) ? 'serie' : /anime|manga/i.test(p.title + nomePt) ? 'anime' : /film|filme/i.test(p.title + nomePt) ? 'filme' : tipoPadrao;
+    return { titulo: m ? m[1] : nomePt, ano: ano ? ano[0] : '', tipo, poster: p.thumbnail.source.split('?')[0] };
+  }).filter(r => cat === 'jogos' ? r.tipo === 'jogo' : r.tipo !== 'jogo');
+}
+
 async function doSearch(){
   const q = $('q').value.trim(); if (!q) return;
   $('results').innerHTML = '<div class="empty">Buscando…</div>';
   const fontes = [];
   if (cat === 'jogos'){
     fontes.push(buscaWiki(q, 'Infobox video game', 'jogo'));
+    fontes.push(buscaWikiPT(q, 'jogo'));
   } else {
     const t = tipoBusca;
+    fontes.push(buscaWikiPT(q, t === 'tudo' ? 'filme' : t));
+    if (t === 'tudo') fontes.push(buscaWiki(q, 'Infobox film', 'filme'));
     if (t === 'tudo' || t === 'filme') fontes.push(buscaFilmes(q));
     if (t === 'tudo' || t === 'serie') fontes.push(buscaSeries(q));
     if (t === 'tudo' || t === 'anime') fontes.push(buscaAnimes(q));
