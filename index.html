@@ -223,6 +223,24 @@ input[type=text]:focus{box-shadow:0 0 0 3px rgba(108,140,255,.18)}
 @keyframes encher{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes toast{from{opacity:0;transform:translateY(14px) scale(.95)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- Exportar imagem ---------- */
+#expModal{position:fixed;inset:0;background:rgba(5,7,10,.78);backdrop-filter:blur(4px);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+#expModal .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:100%;max-width:1100px;height:min(94vh,900px);display:grid;grid-template-columns:320px minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden}
+#expModal .opts{padding:20px;overflow:auto;border-right:1px solid var(--line)}
+#expModal h3{margin:0 0 14px;font-size:18px}
+#expModal .lbl{font-size:12px;color:var(--muted);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.04em}
+#expModal .chips{display:flex;flex-wrap:wrap;gap:6px}
+#expModal .chips button{padding:7px 10px;font-size:13px;border:1px solid var(--line);background:var(--card)}
+#expModal .chips button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+#expModal .chips button small{display:block;font-size:10.5px;opacity:.75}
+#expModal label.ck{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 0;cursor:pointer}
+#expModal .prev{background:#0a0c10;display:flex;flex-direction:column;min-height:0;min-width:0}
+#expModal .prevArea{flex:1;min-height:0;overflow:auto;padding:16px;display:flex;align-items:flex-start;justify-content:center}
+#expModal .prevArea canvas{max-width:100%;height:auto;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+#expModal .expbar{display:flex;gap:8px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
+#expModal .expbar .info{flex:1;min-width:0;font-size:12.5px;color:var(--muted)}
+@media (max-width:800px){#expModal .box{grid-template-columns:1fr;grid-template-rows:auto;height:auto;max-height:96vh;overflow:auto}#expModal .prevArea{max-height:60vh}#expModal .opts{border-right:0;border-bottom:1px solid var(--line)}}
 </style>
 </head>
 <body>
@@ -329,6 +347,49 @@ input[type=text]:focus{box-shadow:0 0 0 3px rgba(108,140,255,.18)}
       </div>
     </div>
   </main>
+</div>
+
+<div id="expModal" class="hidden">
+  <div class="box">
+    <div class="opts">
+      <h3>⬇ Baixar imagem</h3>
+      <div class="lbl">Estilo</div>
+      <div class="chips" data-k="estilo">
+        <button data-v="cinema">🎬 Cinema<small>degradê + título</small></button>
+        <button data-v="escuro">🌑 Escuro<small>igual ao site</small></button>
+        <button data-v="classico">🟥 Clássico<small>estilo TierMaker</small></button>
+        <button data-v="claro">☀️ Claro<small>fundo branco</small></button>
+      </div>
+      <div class="lbl">Formato</div>
+      <div class="chips" data-k="formato">
+        <button data-v="largo">🖥 Largo<small>PC / WhatsApp</small></button>
+        <button data-v="story">📱 Story<small>vertical, celular</small></button>
+      </div>
+      <div class="lbl">Qualidade</div>
+      <div class="chips" data-k="qual">
+        <button data-v="1">Boa<small>mais leve</small></button>
+        <button data-v="2">Alta<small>recomendado</small></button>
+        <button data-v="3">Máxima<small>arquivo grande</small></button>
+      </div>
+      <div class="lbl">Arquivo</div>
+      <div class="chips" data-k="tipo">
+        <button data-v="png">PNG<small>sem perda</small></button>
+        <button data-v="jpg">JPG<small>menor</small></button>
+      </div>
+      <div class="lbl">Extras</div>
+      <label class="ck"><input type="checkbox" data-k="cabecalho"> Título com nome da sala</label>
+      <label class="ck"><input type="checkbox" data-k="nomes"> Nome do filme embaixo do pôster</label>
+      <label class="ck"><input type="checkbox" data-k="vazias"> Esconder categorias vazias</label>
+    </div>
+    <div class="prev">
+      <div class="prevArea"><canvas id="expCanvas"></canvas></div>
+      <div class="expbar">
+        <span class="info" id="expInfo">Carregando pôsteres…</span>
+        <button class="ghost" id="expClose">Cancelar</button>
+        <button class="primary" id="expGo">⬇ Baixar</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -950,13 +1011,254 @@ $('changeName').onclick = () => {
 };
 $('leave').onclick = () => { if (channel) sb.removeChannel(channel); location.href = location.pathname; };
 $('menuBtn').onclick = () => $('side').classList.toggle('open');
-$('download').onclick = async () => {
+/* ================= EXPORTAR IMAGEM ================= */
+const EXP_PADRAO = { estilo:'cinema', formato:'largo', qual:'2', tipo:'png', cabecalho:true, nomes:false, vazias:false };
+let expOpt = (() => { try { return { ...EXP_PADRAO, ...JSON.parse(localStorage.getItem('tl_export') || '{}') }; } catch { return { ...EXP_PADRAO }; } })();
+const imgCache = new Map();
+
+// tenta a versão em alta resolução do pôster
+function posterHiRes(u){
+  if (!u) return [];
+  const out = [];
+  if (/mzstatic\.com/.test(u)) out.push(u.replace(/\/\d+x\d+bb\./, '/1000x1500bb.'));
+  if (/tvmaze\.com/.test(u)) out.push(u.replace(/\/(medium|large)_portrait\//, '/original_untouched/'));
+  if (/upload\.wikimedia\.org\/.*\/thumb\//.test(u)) out.push(u.replace(/\/\d+px-([^/]+)$/, '/800px-$1'));
+  if (/myanimelist\.net/.test(u)) out.push(u.replace(/(\.\w+)$/, 'l$1').replace(/ll(\.\w+)$/, 'l$1'));
+  out.push(u);
+  // proxy com CORS liberado, caso o site do pôster bloqueie
+  out.push('https://images.weserv.nl/?url=' + encodeURIComponent(u.replace(/^https?:\/\//,'')) + '&w=800&output=jpg');
+  return [...new Set(out)];
+}
+function loadImg(url){
+  return new Promise(res => {
+    const im = new Image(); im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer';
+    const t = setTimeout(() => res(null), 9000);
+    im.onload = () => { clearTimeout(t); res(im.naturalWidth > 20 ? im : null); };
+    im.onerror = () => { clearTimeout(t); res(null); };
+    im.src = url;
+  });
+}
+function getPoster(u){
+  if (!u) return Promise.resolve(null);
+  if (!imgCache.has(u)) imgCache.set(u, (async () => {
+    for (const c of posterHiRes(u)){ const im = await loadImg(c); if (im) return im; }
+    return null;
+  })());
+  return imgCache.get(u);
+}
+
+function tiersAtuais(){
+  if (view === 'me') return myTiers[cat];
+  if (view.startsWith('p:')) return tiersOf(cat, view.slice(2));
+  return [];
+}
+function lum(hex){
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return 1;
+  const n = parseInt(m[1], 16); return (0.299*(n>>16) + 0.587*((n>>8)&255) + 0.114*(n&255)) / 255;
+}
+function shade(hex, f){
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const c = [n>>16, (n>>8)&255, n&255].map(v => Math.max(0, Math.min(255, Math.round(f < 0 ? v*(1+f) : v + (255-v)*f))));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+function wrapText(ctx, text, maxW, maxLines){
+  const words = String(text).split(/\s+|(?<=\/)/).filter(Boolean), lines = []; let cur = '';
+  for (const w of words){
+    const t = cur ? cur + (cur.endsWith('/') ? '' : ' ') + w : w;
+    if (ctx.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  // palavra única maior que a caixa: quebra por letras
+  const out = [];
+  lines.forEach(l => {
+    if (ctx.measureText(l).width <= maxW) return out.push(l);
+    let p = '';
+    for (const ch of l){ if (ctx.measureText(p + ch).width > maxW && p){ out.push(p); p = ch; } else p += ch; }
+    if (p) out.push(p);
+  });
+  if (out.length > maxLines){ out.length = maxLines; out[maxLines-1] = out[maxLines-1].replace(/.{0,2}$/, '…'); }
+  return out;
+}
+
+const ESTILOS = {
+  cinema:  { bg: ['#0b0d14','#1a1030'], row:'rgba(255,255,255,.045)', rowLine:'rgba(255,255,255,.07)', txt:'#f2f3f7', sub:'#9aa3b8', radius:14, labelGrad:true, sombra:true },
+  escuro:  { bg: ['#0f1115','#0f1115'], row:'#171a21', rowLine:'#2c3240', txt:'#e8eaf0', sub:'#8b93a7', radius:10, labelGrad:false, sombra:false },
+  classico:{ bg: ['#1a1a17','#1a1a17'], row:'#1a1a17', rowLine:'#000', txt:'#f0f0f0', sub:'#aaa', radius:0, labelGrad:false, sombra:false, grade:true },
+  claro:   { bg: ['#eef0f5','#eef0f5'], row:'#ffffff', rowLine:'#dde1ea', txt:'#1b1f2a', sub:'#5d6577', radius:12, labelGrad:false, sombra:true }
+};
+
+async function desenhaExport(){
+  const o = expOpt, E = ESTILOS[o.estilo] || ESTILOS.cinema;
+  const story = o.formato === 'story';
+  const k = { '1': 1, '2': 1.6, '3': 2.4 }[o.qual] || 1.6;       // multiplicador de resolução
+  const PW = Math.round(110 * k), PH = Math.round(PW * 1.5);       // pôster
+  const G = Math.round(8 * k), PAD = Math.round(24 * k);
+  const perLine = story ? 5 : 10;
+  const LW = Math.round(PW * 1.35);                                 // largura do rótulo
+  const nomeH = o.nomes ? Math.round(30 * k) : 0;
+  const cellH = PH + nomeH;
+
+  let tiers = (tiersAtuais() || []).map(t => ({ ...t, fs: (t.itens||[]).map(itemById).filter(Boolean) }));
+  if (o.vazias) tiers = tiers.filter(t => t.fs.length);
+  if (!tiers.length){ $('expInfo').textContent = 'Nada para exportar.'; return null; }
+
+  const W = PAD*2 + LW + G + perLine*(PW+G) + G;
+  const rows = tiers.map(t => { const lines = Math.max(1, Math.ceil(t.fs.length / perLine)); return { t, lines, h: lines*cellH + (lines+1)*G }; });
+  const headH = o.cabecalho ? Math.round((story ? 120 : 96) * k) : 0;
+  const footH = Math.round(34 * k);
+  const H = PAD + headH + rows.reduce((s, r) => s + r.h, 0) + (rows.length-1)*(E.grade ? 0 : G) + footH + PAD;
+
+  // carrega pôsteres
+  const todos = [...new Set(rows.flatMap(r => r.t.fs.map(f => f.poster)).filter(Boolean))];
+  let prontos = 0;
+  $('expInfo').textContent = `Carregando pôsteres em alta… 0/${todos.length}`;
+  const imgs = new Map();
+  await Promise.all(todos.map(async u => { imgs.set(u, await getPoster(u)); $('expInfo').textContent = `Carregando pôsteres em alta… ${++prontos}/${todos.length}`; }));
+
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, sans-serif';
+
+  // fundo
+  const g = ctx.createLinearGradient(0, 0, W*0.4, H);
+  g.addColorStop(0, E.bg[0]); g.addColorStop(1, E.bg[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (o.estilo === 'cinema'){
+    const rg = ctx.createRadialGradient(W*0.85, 0, 0, W*0.85, 0, W*0.7);
+    rg.addColorStop(0, 'rgba(91,140,255,.22)'); rg.addColorStop(1, 'rgba(91,140,255,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
+  }
+
+  let y = PAD;
+  // cabeçalho
+  if (o.cabecalho){
+    const quem = view === 'me' ? me : view.slice(2);
+    ctx.fillStyle = E.txt; ctx.textBaseline = 'alphabetic';
+    ctx.font = `800 ${Math.round(34*k)}px ${FONT}`;
+    ctx.fillText(sala.nome, PAD, y + Math.round(42*k));
+    ctx.fillStyle = E.sub; ctx.font = `500 ${Math.round(17*k)}px ${FONT}`;
+    ctx.fillText(`Tier list de ${quem} · ${CATS[cat]}`, PAD, y + Math.round(72*k));
+    if (o.estilo === 'cinema'){
+      const lg = ctx.createLinearGradient(PAD, 0, PAD + 160*k, 0);
+      lg.addColorStop(0, '#5b8cff'); lg.addColorStop(1, '#b06bff');
+      ctx.fillStyle = lg; ctx.fillRect(PAD, y + Math.round(82*k), Math.round(160*k), Math.round(4*k));
+    }
+    y += headH;
+  }
+
+  // linhas
+  rows.forEach((r, ri) => {
+    const x0 = PAD, rw = W - PAD*2, rad = E.radius*k/1.3;
+    // fundo da linha
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(x0, y, rw, r.h, rad); ctx.clip();
+    ctx.fillStyle = E.row; ctx.fillRect(x0, y, rw, r.h);
+    // rótulo
+    const cor = r.t.cor || '#888';
+    if (E.labelGrad){
+      const lg = ctx.createLinearGradient(x0, y, x0 + LW, y + r.h);
+      lg.addColorStop(0, shade(cor, .12)); lg.addColorStop(1, shade(cor, -.22));
+      ctx.fillStyle = lg;
+    } else ctx.fillStyle = cor;
+    ctx.fillRect(x0, y, LW, r.h);
+    ctx.restore();
+    if (E.grade){ ctx.strokeStyle = E.rowLine; ctx.lineWidth = Math.max(2, 2*k); ctx.strokeRect(x0, y, rw, r.h); }
+    else if (E.rowLine){ ctx.strokeStyle = E.rowLine; ctx.lineWidth = Math.max(1, k); ctx.beginPath(); ctx.roundRect(x0+.5, y+.5, rw-1, r.h-1, rad); ctx.stroke(); }
+
+    // texto do rótulo
+    ctx.fillStyle = lum(cor) > 0.6 ? '#111318' : '#ffffff';
+    let fs = Math.round(20*k), linhas;
+    do {
+      ctx.font = `800 ${fs}px ${FONT}`;
+      linhas = wrapText(ctx, r.t.nome.toUpperCase(), LW - 16*k, 4);
+      fs -= 1;
+    } while (fs > 10*k && (linhas.some(l => ctx.measureText(l).width > LW - 16*k) || linhas.length * fs * 1.2 > r.h - 12*k));
+    fs += 1;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const lh = fs * 1.15, ty = y + r.h/2 - (linhas.length-1)*lh/2;
+    linhas.forEach((l, i) => ctx.fillText(l, x0 + LW/2, ty + i*lh));
+    ctx.textAlign = 'left';
+
+    // pôsteres
+    r.t.fs.forEach((f, i) => {
+      const col = i % perLine, lin = Math.floor(i / perLine);
+      const px = x0 + LW + G + col*(PW+G), py = y + G + lin*(cellH+G);
+      const pr = Math.round(6*k);
+      if (E.sombra){ ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 12*k; ctx.shadowOffsetY = 4*k; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.roundRect(px, py, PW, PH, pr); ctx.fill(); ctx.restore(); }
+      ctx.save(); ctx.beginPath(); ctx.roundRect(px, py, PW, PH, E.grade ? 0 : pr); ctx.clip();
+      const im = imgs.get(f.poster);
+      if (im){
+        // preenche cortando como object-fit: cover
+        const s = Math.max(PW / im.naturalWidth, PH / im.naturalHeight);
+        const dw = im.naturalWidth*s, dh = im.naturalHeight*s;
+        ctx.drawImage(im, px + (PW-dw)/2, py + (PH-dh)/2, dw, dh);
+      } else {
+        ctx.fillStyle = '#252a35'; ctx.fillRect(px, py, PW, PH);
+        ctx.fillStyle = '#c9cfdc'; ctx.font = `600 ${Math.round(12*k)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const ls = wrapText(ctx, f.titulo, PW - 10*k, 6);
+        ls.forEach((l, j) => ctx.fillText(l, px + PW/2, py + PH/2 + (j - (ls.length-1)/2) * 15*k));
+        ctx.textAlign = 'left';
+      }
+      ctx.restore();
+      if (o.nomes){
+        ctx.fillStyle = E.sub; ctx.font = `600 ${Math.round(11*k)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        const ls = wrapText(ctx, f.titulo, PW, 2);
+        ls.forEach((l, j) => ctx.fillText(l, px + PW/2, py + PH + 4*k + j*13*k));
+        ctx.textAlign = 'left';
+      }
+    });
+    y += r.h + (E.grade ? 0 : G);
+  });
+
+  // rodapé
+  ctx.fillStyle = E.sub; ctx.globalAlpha = .8; ctx.textBaseline = 'middle';
+  ctx.font = `500 ${Math.round(12.5*k)}px ${FONT}`;
+  ctx.fillText('Tier List da Galera', PAD, H - PAD - footH/2 + 6*k);
+  ctx.textAlign = 'right';
+  ctx.fillText(new Date().toLocaleDateString('pt-BR'), W - PAD, H - PAD - footH/2 + 6*k);
+  ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+
+  const falhas = todos.filter(u => !imgs.get(u)).length;
+  $('expInfo').textContent = `${W} × ${H} px` + (falhas ? ` · ${falhas} pôster(es) não carregaram (aparecem com o nome)` : '');
+  return cv;
+}
+
+let expSeq = 0, expCanvas = null;
+async function atualizaPreview(){
+  const seq = ++expSeq;
+  document.querySelectorAll('#expModal .chips').forEach(c => c.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(expOpt[c.dataset.k]) === b.dataset.v)));
+  document.querySelectorAll('#expModal input[data-k]').forEach(i => i.checked = !!expOpt[i.dataset.k]);
+  $('expGo').disabled = true;
+  const cv = await desenhaExport();
+  if (seq !== expSeq || !cv) return;
+  expCanvas = cv;
+  const pv = $('expCanvas'); pv.width = cv.width; pv.height = cv.height; pv.getContext('2d').drawImage(cv, 0, 0);
+  $('expGo').disabled = false;
+}
+document.querySelectorAll('#expModal .chips button').forEach(b => b.onclick = () => {
+  expOpt[b.parentNode.dataset.k] = b.dataset.v; localStorage.setItem('tl_export', JSON.stringify(expOpt)); atualizaPreview();
+});
+document.querySelectorAll('#expModal input[data-k]').forEach(i => i.onchange = () => {
+  expOpt[i.dataset.k] = i.checked; localStorage.setItem('tl_export', JSON.stringify(expOpt)); atualizaPreview();
+});
+$('download').onclick = () => { $('expModal').classList.remove('hidden'); atualizaPreview(); };
+$('expClose').onclick = () => $('expModal').classList.add('hidden');
+$('expModal').onclick = e => { if (e.target.id === 'expModal') $('expModal').classList.add('hidden'); };
+$('expGo').onclick = () => {
+  if (!expCanvas) return;
+  const jpg = expOpt.tipo === 'jpg';
   try {
-    const canvas = await html2canvas($('board'), { backgroundColor: '#171a21', useCORS: true, scale: 2 });
-    const a = document.createElement('a');
-    a.download = ($('viewTitle').textContent + ' - ' + sala.nome).replace(/[^\w\- À-ú]/g,'') + '.png';
-    a.href = canvas.toDataURL('image/png'); a.click();
-  } catch(e){ toast('Não deu pra gerar a imagem. Tira um print 😅'); }
+    expCanvas.toBlob(b => {
+      if (!b) return toast('Não deu pra gerar a imagem 😅');
+      const a = document.createElement('a');
+      a.download = ($('viewTitle').textContent + ' - ' + sala.nome).replace(/[^\w\- À-ú]/g,'') + (jpg ? '.jpg' : '.png');
+      a.href = URL.createObjectURL(b); a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      $('expModal').classList.add('hidden');
+    }, jpg ? 'image/jpeg' : 'image/png', 0.93);
+  } catch(e){ toast('Algum pôster bloqueou a exportação. Tenta de novo 😅'); }
 };
 
 init();
