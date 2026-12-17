@@ -114,6 +114,10 @@ details summary{cursor:pointer}
 .types button{padding:6px 12px;font-size:13px;border-radius:20px}
 .types button.active{background:var(--acc2);color:#fff}
 .badge{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.8);color:#fff;font-size:10px;padding:2px 6px;border-radius:4px;text-transform:uppercase;letter-spacing:.5px}
+#searchSection{position:relative;z-index:20}
+#drop{position:absolute;left:14px;right:14px;top:calc(100% - 8px);background:var(--panel);border:1px solid var(--acc);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:10px;max-height:62vh;overflow:auto}
+.drophead{display:flex;align-items:center;justify-content:space-between;min-height:24px;position:sticky;top:-10px;background:var(--panel);margin:-10px -10px 6px;padding:6px 10px;z-index:2}
+#drop #results{margin-top:0}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:14px;z-index:99;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 #menuBtn{display:none}
 
@@ -190,14 +194,7 @@ details summary{cursor:pointer}
       <button class="tab" data-cat="jogos">🎮 Jogos</button>
     </div>
     <div id="viewBoard">
-      <div id="boardWrap"><div id="board"></div></div>
-
-      <div class="section" id="poolSection">
-        <h3>Acervo da sala (desta aba) <span id="poolHint">— arraste para uma tier</span></h3>
-        <div id="pool"></div>
-      </div>
-
-      <div class="section" id="searchSection">
+      <div class="section" id="searchSection" style="margin:0 0 14px">
         <h3 id="searchTitle">Adicionar ao acervo <span>— em português ou inglês</span></h3>
         <div class="types" id="types">
           <button data-t="tudo" class="active">Tudo</button>
@@ -205,12 +202,14 @@ details summary{cursor:pointer}
           <button data-t="serie">Série</button>
           <button data-t="anime">Anime</button>
         </div>
-        <div class="row">
-          <input type="text" id="q" placeholder="Ex.: O Poderoso Chefão, Breaking Bad, Naruto...">
+        <div class="row searchwrap">
+          <input type="text" id="q" autocomplete="off" placeholder="Ex.: O Poderoso Chefão, Breaking Bad, Naruto...">
           <button class="primary" id="qBtn">Buscar</button>
         </div>
-        <div class="status" id="searchStatus" style="margin-top:8px;min-height:16px"></div>
-        <div id="results" style="margin-top:4px"></div>
+        <div id="drop" class="hidden">
+          <div class="drophead"><span class="status" id="searchStatus"></span><button class="small ghost" id="dropClose">Fechar ✕</button></div>
+          <div id="results"></div>
+        </div>
         <details>
           <summary>Não achou? Adicionar manualmente</summary>
           <div class="row" style="margin-top:8px;flex-wrap:wrap">
@@ -220,6 +219,13 @@ details summary{cursor:pointer}
           </div>
         </details>
       </div>
+      <div id="boardWrap"><div id="board"></div></div>
+
+      <div class="section" id="poolSection">
+        <h3>Acervo da sala (desta aba) <span id="poolHint">— arraste para uma tier</span></h3>
+        <div id="pool"></div>
+      </div>
+
     </div>
 
     <div id="viewGroup" class="hidden">
@@ -373,7 +379,7 @@ function setCat(c){
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.cat === c));
   $('types').classList.toggle('hidden', c !== 'tela');
   $('q').placeholder = c === 'jogos' ? 'Ex.: God of War, Zelda, Minecraft, GTA San Andreas...' : 'Ex.: O Poderoso Chefão, Breaking Bad, Naruto...';
-  $('q').value = ''; lastResults = []; $('results').innerHTML = ''; $('searchStatus').textContent = ''; buscaSeq++;
+  $('q').value = ''; lastResults = []; $('results').innerHTML = ''; $('searchStatus').textContent = ''; buscaSeq++; abreDrop(false);
   render();
 }
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => setCat(b.dataset.cat));
@@ -659,9 +665,10 @@ function doSearch(){
   clearTimeout(buscaTimer);
   const q = $('q').value.trim();
   const seq = ++buscaSeq;
-  if (q.length < 2){ lastResults = []; $('results').innerHTML = ''; $('searchStatus').textContent = ''; return; }
+  if (q.length < 2){ lastResults = []; $('results').innerHTML = ''; $('searchStatus').textContent = ''; abreDrop(false); return; }
+  abreDrop(true);
   const chave = cat + '|' + tipoBusca + '|' + q.toLowerCase();
-  if (cacheBusca.has(chave)){ lastResults = cacheBusca.get(chave); $('searchStatus').textContent = ''; renderResults(true); return; }
+  if (cacheBusca.has(chave)){ lastResults = cacheBusca.get(chave); $('searchStatus').textContent = `${lastResults.length} resultado(s) — clique para adicionar`; renderResults(true); return; }
 
   const t = tipoBusca, quer = tipo => cat === 'jogos' ? tipo === 'jogo' : (tipo !== 'jogo' && (t === 'tudo' || tipo === t));
   const fontes = [ buscaPrefixo(q, 'en'), buscaPrefixo(q, 'pt') ];   // rápidas, chegam primeiro
@@ -698,7 +705,7 @@ function doSearch(){
   fontes.forEach(f => f.then(junta, () => {}).finally(() => {
     if (seq !== buscaSeq) return;
     if (--pendentes === 0){
-      $('searchStatus').textContent = '';
+      $('searchStatus').textContent = lastResults.length ? `${lastResults.length} resultado(s) — clique para adicionar` : '';
       cacheBusca.set(chave, lastResults);
       if (!lastResults.length) $('results').innerHTML = '<div class="empty">Nada encontrado. Tenta o nome em inglês, outro tipo, ou adiciona manualmente aqui embaixo.</div>';
     }
@@ -715,6 +722,11 @@ function renderResults(force){
     </div>`).join('');
   $('results').querySelectorAll('.res:not(.added)').forEach(el => el.onclick = () => addItem(lastResults[+el.dataset.i], el));
 }
+function abreDrop(v){ $('drop').classList.toggle('hidden', !v); }
+$('dropClose').onclick = () => abreDrop(false);
+$('q').onfocus = () => { if ($('q').value.trim().length >= 2 && lastResults.length) abreDrop(true); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') abreDrop(false); });
+document.addEventListener('pointerdown', e => { if (!$('searchSection').contains(e.target)) abreDrop(false); });
 $('qBtn').onclick = doSearch;
 $('q').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); doSearch(); } };
 $('q').oninput = () => { clearTimeout(buscaTimer); buscaTimer = setTimeout(doSearch, 300); };
