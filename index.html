@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tier List da Galera</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --card:#1e222b; --card2:#252a35; --line:#2c3240;
+  --txt:#e8eaf0; --muted:#8b93a7; --acc:#5b8cff; --acc2:#7aa2ff; --danger:#ff5b6b; --ok:#3ecf8e;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+button,input{font:inherit}
+button{cursor:pointer;border:0;border-radius:8px;padding:9px 14px;background:var(--card2);color:var(--txt);transition:.15s}
+button:hover{background:#2f3542}
+button.primary{background:var(--acc);color:#fff}
+button.primary:hover{background:var(--acc2)}
+button.small{padding:5px 9px;font-size:13px}
+button.ghost{background:transparent;color:var(--muted)}
+button.ghost:hover{color:var(--txt);background:var(--card2)}
+input[type=text]{background:var(--card);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:10px 12px;width:100%;outline:none}
+input[type=text]:focus{border-color:var(--acc)}
+.hidden{display:none!important}
+
+/* ---------- Entrada ---------- */
+#home{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px}
+.homebox{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:28px;width:100%;max-width:420px}
+.homebox h1{margin:0 0 4px;font-size:24px}
+.homebox p{color:var(--muted);margin:0 0 20px;font-size:14px}
+.homebox label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
+.row{display:flex;gap:8px}
+.sep{text-align:center;color:var(--muted);font-size:12px;margin:18px 0 4px}
+
+/* ---------- App ---------- */
+#app{display:flex;height:100%}
+#side{width:250px;flex-shrink:0;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px;gap:14px;overflow:auto}
+.brand{font-weight:700;font-size:17px}
+.brand small{display:block;color:var(--muted);font-weight:400;font-size:12px;margin-top:2px}
+.codebox{background:var(--card);border-radius:10px;padding:10px 12px;font-size:13px}
+.codebox b{font-size:18px;letter-spacing:2px;color:var(--acc2)}
+.sidettl{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-top:6px}
+.navbtn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:transparent;padding:9px 10px}
+.navbtn.active{background:var(--card2);color:#fff}
+.navbtn .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.navbtn .dot.me{background:var(--ok)}
+.navbtn .cnt{margin-left:auto;color:var(--muted);font-size:12px}
+#main{flex:1;overflow:auto;padding:18px 22px 40px}
+.topbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.topbar h2{margin:0;font-size:20px;flex:1;min-width:150px}
+.status{font-size:12px;color:var(--muted)}
+
+/* ---------- Tiers ---------- */
+#board{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tier{display:flex;border-bottom:1px solid var(--line);min-height:104px}
+.tier:last-child{border-bottom:0}
+.tlabel{width:110px;flex-shrink:0;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700;color:#111;padding:6px;position:relative;word-break:break-word;font-size:15px}
+.tlabel[contenteditable=true]{cursor:text;outline:none}
+.tlabel[contenteditable=true]:focus{box-shadow:inset 0 0 0 2px #fff}
+.titems{flex:1;display:flex;flex-wrap:wrap;gap:4px;padding:4px;align-content:flex-start;min-height:100px}
+.tctrl{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:4px;background:var(--card)}
+.tctrl button{padding:3px 7px;font-size:12px;background:transparent;color:var(--muted)}
+.tctrl button:hover{color:#fff;background:var(--card2)}
+.tctrl input[type=color]{width:26px;height:22px;border:0;background:none;padding:0;cursor:pointer}
+
+/* ---------- Cartões de filme ---------- */
+.film{width:66px;height:98px;border-radius:6px;overflow:hidden;position:relative;background:var(--card2);flex-shrink:0;cursor:grab;touch-action:none;user-select:none}
+.film img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.film .noimg{width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;padding:4px;color:var(--muted)}
+.film .tip{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(transparent,rgba(0,0,0,.9));font-size:9.5px;line-height:1.15;padding:12px 3px 3px;opacity:0;transition:.15s;pointer-events:none}
+.film:hover .tip{opacity:1}
+.film .del{position:absolute;top:2px;right:2px;width:18px;height:18px;padding:0;border-radius:50%;background:rgba(0,0,0,.75);color:#fff;font-size:11px;line-height:18px;display:none}
+#pool .film:hover .del{display:block}
+.film.sortable-ghost{opacity:.35}
+.readonly .film{cursor:default}
+
+/* ---------- Acervo ---------- */
+.section{margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.section h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
+.section h3 span{color:var(--muted);font-weight:400;font-size:13px}
+#pool{display:flex;flex-wrap:wrap;gap:4px;min-height:104px;padding:4px;border:1px dashed var(--line);border-radius:8px}
+.empty{color:var(--muted);font-size:13px;padding:10px}
+
+/* ---------- Busca ---------- */
+#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin-top:12px}
+.res{background:var(--card);border-radius:8px;overflow:hidden;cursor:pointer;border:2px solid transparent;transition:.15s;position:relative}
+.res:hover{border-color:var(--acc)}
+.res img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:var(--card2)}
+.res .info{padding:6px;font-size:12px;line-height:1.25}
+.res .info small{color:var(--muted)}
+.res.added{opacity:.45;cursor:default;border-color:transparent}
+.res.added::after{content:"✓ no acervo";position:absolute;top:6px;left:6px;background:var(--ok);color:#000;font-size:11px;padding:2px 6px;border-radius:4px;font-weight:600}
+details{margin-top:12px;font-size:13px;color:var(--muted)}
+details summary{cursor:pointer}
+
+/* ---------- Resultado do grupo ---------- */
+.rank{display:flex;align-items:center;gap:12px;padding:8px;border-bottom:1px solid var(--line)}
+.rank:last-child{border:0}
+.rank .pos{width:28px;text-align:right;color:var(--muted);font-weight:700}
+.rank img,.rank .ph{width:40px;height:60px;border-radius:4px;object-fit:cover;background:var(--card2)}
+.rank .nm{flex:1}
+.rank .nm small{display:block;color:var(--muted)}
+.bar{width:140px;height:8px;background:var(--card2);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc)}
+.score{width:44px;text-align:right;font-weight:700}
+
+.tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.tab{padding:10px 16px;border-radius:10px;background:var(--panel);border:1px solid var(--line);color:var(--muted);font-weight:600}
+.tab.active{background:var(--acc);color:#fff;border-color:var(--acc)}
+.types{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.types button{padding:6px 12px;font-size:13px;border-radius:20px}
+.types button.active{background:var(--acc2);color:#fff}
+.badge{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.8);color:#fff;font-size:10px;padding:2px 6px;border-radius:4px;text-transform:uppercase;letter-spacing:.5px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:14px;z-index:99;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+#menuBtn{display:none}
+
+@media (max-width:760px){
+  #side{position:fixed;inset:0 auto 0 0;z-index:50;transform:translateX(-100%);transition:.2s;box-shadow:4px 0 20px rgba(0,0,0,.5)}
+  #side.open{transform:none}
+  #menuBtn{display:inline-block}
+  #main{padding:12px}
+  .tlabel{width:72px;font-size:13px}
+  .film{width:54px;height:80px}
+  .tier{min-height:86px}.titems{min-height:82px}
+  .bar{width:70px}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ TELA INICIAL ============ -->
+<div id="home" class="hidden">
+  <div class="homebox">
+    <h1>🎬 Tier List da Galera</h1>
+    <p>Todo mundo adiciona filmes, séries, animes e jogos no mesmo acervo, e cada um monta a sua tier list.</p>
+    <label>Seu nome</label>
+    <input type="text" id="hName" maxlength="40" placeholder="Ex.: Danilo">
+    <label>Criar uma sala nova</label>
+    <div class="row">
+      <input type="text" id="hRoomName" maxlength="80" placeholder="Nome da sala (ex.: Filmes da firma)">
+      <button class="primary" id="hCreate">Criar</button>
+    </div>
+    <div class="sep">— ou —</div>
+    <label>Entrar com código</label>
+    <div class="row">
+      <input type="text" id="hCode" maxlength="32" placeholder="Código da sala">
+      <button id="hJoin">Entrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app" class="hidden">
+  <aside id="side">
+    <div class="brand">🎬 <span id="roomName">Sala</span><small>Tier List da Galera</small></div>
+    <div class="codebox">Código: <b id="roomCode"></b>
+      <div style="margin-top:8px"><button class="small primary" id="copyLink">Copiar link da sala</button></div>
+    </div>
+    <div>
+      <div class="sidettl">Você</div>
+      <div style="font-size:14px;margin-top:4px"><span id="meName"></span> <button class="small ghost" id="changeName">trocar</button></div>
+    </div>
+    <div>
+      <div class="sidettl">Visualizar</div>
+      <button class="navbtn" data-view="me"><span class="dot me"></span>Minha tier list</button>
+      <button class="navbtn" data-view="group"><span class="dot" style="background:var(--acc)"></span>Resultado do grupo</button>
+    </div>
+    <div>
+      <div class="sidettl">Listas da galera</div>
+      <div id="peopleNav"></div>
+    </div>
+    <div style="margin-top:auto"><button class="small ghost" id="leave">← Sair da sala</button></div>
+  </aside>
+
+  <main id="main">
+    <div class="topbar">
+      <button id="menuBtn">☰</button>
+      <h2 id="viewTitle">Minha tier list</h2>
+      <span class="status" id="saveStatus"></span>
+      <button class="small" id="addTier">+ Linha</button>
+      <button class="small" id="resetTiers">Resetar tiers</button>
+      <button class="small" id="download">⬇ Baixar imagem</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab" data-cat="tela">🎬 Filmes, Séries e Animes</button>
+      <button class="tab" data-cat="jogos">🎮 Jogos</button>
+    </div>
+    <div id="viewBoard">
+      <div id="boardWrap"><div id="board"></div></div>
+
+      <div class="section" id="poolSection">
+        <h3>Acervo da sala (desta aba) <span id="poolHint">— arraste para uma tier</span></h3>
+        <div id="pool"></div>
+      </div>
+
+      <div class="section" id="searchSection">
+        <h3 id="searchTitle">Adicionar ao acervo <span>— em português ou inglês</span></h3>
+        <div class="types" id="types">
+          <button data-t="tudo" class="active">Tudo</button>
+          <button data-t="filme">Filme</button>
+          <button data-t="serie">Série</button>
+          <button data-t="anime">Anime</button>
+        </div>
+        <div class="row">
+          <input type="text" id="q" placeholder="Ex.: O Poderoso Chefão, Breaking Bad, Naruto...">
+          <button class="primary" id="qBtn">Buscar</button>
+        </div>
+        <div id="results"></div>
+        <details>
+          <summary>Não achou? Adicionar manualmente</summary>
+          <div class="row" style="margin-top:8px;flex-wrap:wrap">
+            <input type="text" id="mTitle" placeholder="Título" style="flex:2;min-width:160px">
+            <input type="text" id="mImg" placeholder="Link da imagem (opcional)" style="flex:3;min-width:160px">
+            <button id="mAdd">Adicionar</button>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div id="viewGroup" class="hidden">
+      <div class="section" style="margin-top:0">
+        <h3>Resultado do grupo <span id="groupHint"></span></h3>
+        <div id="groupList"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+/* ================= CONFIG ================= */
+const SUPABASE_URL = 'https://vjznptrnrtxnhrzhrwxc.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_HE9rsMD5QpMoITMwLzXJkA_6dHXD4nU';
+
+const DEFAULT_TIERS = [
+  {nome:'S', cor:'#ff7f7f'}, {nome:'A', cor:'#ffbf7f'}, {nome:'B', cor:'#ffdf7f'},
+  {nome:'C', cor:'#bfff7f'}, {nome:'D', cor:'#7fbfff'}
+];
+const PALETTE = ['#ff7f7f','#ffbf7f','#ffdf7f','#ffff7f','#bfff7f','#7fff7f','#7fffff','#7fbfff','#bf7fff','#ff7fbf'];
+const CATS = { tela: 'Filmes, Séries e Animes', jogos: 'Jogos' };
+const TIPO_LABEL = { filme:'Filme', serie:'Série', anime:'Anime', jogo:'Jogo' };
+
+/* ================= ESTADO ================= */
+// fetch "simples" (cabeçalhos como objeto comum) — evita erro em visualizadores que repassam as requisições
+const plainFetch = (u, o = {}) => {
+  if (o.headers instanceof Headers) o = { ...o, headers: Object.fromEntries(o.headers.entries()) };
+  return fetch(u, o);
+};
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: plainFetch } });
+let sala = null, me = '';
+let cat = 'tela';         // aba atual
+let tipoBusca = 'tudo';
+let itens = [];           // acervo da sala (todas as abas)
+let listas = {};          // "cat|pessoa" -> tiers
+let myTiers = { tela: null, jogos: null };
+let view = 'me';          // 'me' | 'group' | 'p:<nome>'
+let saveTimers = {}, savingUntil = {};
+let channel = null, sortables = [], lastResults = [];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Math.random().toString(36).slice(2, 10);
+const LK = (c, p) => c + '|' + p;
+function toast(msg){ const t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2600); }
+function freshTiers(){ return DEFAULT_TIERS.map(t => ({id:uid(), nome:t.nome, cor:t.cor, itens:[]})); }
+function normKey(t, a){ return (String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'')) + '|' + (a||''); }
+const itensCat = () => itens.filter(f => (f.categoria || 'tela') === cat);
+const tiersOf = (c, p) => listas[LK(c, p)] || [];
+
+/* ================= INÍCIO ================= */
+function init(){
+  me = localStorage.getItem('tl_nome') || '';
+  $('hName').value = me;
+  const params = new URLSearchParams(location.search);
+  const code = (params.get('sala') || '').trim().toLowerCase();
+  if (params.get('aba') === 'jogos') cat = 'jogos';
+  if (code && me) return enterRoom(code);
+  if (code) $('hCode').value = code;
+  $('home').classList.remove('hidden');
+}
+function takeName(){
+  const n = $('hName').value.trim();
+  if (!n){ toast('Coloca seu nome primeiro 🙂'); $('hName').focus(); return null; }
+  me = n.slice(0,40); localStorage.setItem('tl_nome', me); return me;
+}
+$('hCreate').onclick = async () => {
+  if (!takeName()) return;
+  const nome = $('hRoomName').value.trim() || 'Tier list da galera';
+  const id = Math.random().toString(36).slice(2, 8);
+  const { error } = await sb.from('tier_salas').insert({ id, nome });
+  if (error){ toast('Erro ao criar sala: ' + error.message); return; }
+  enterRoom(id);
+};
+$('hJoin').onclick = () => { if (!takeName()) return; const c = $('hCode').value.trim().toLowerCase(); if (!c) return toast('Digite o código'); enterRoom(c); };
+$('hCode').onkeydown = e => { if (e.key==='Enter') $('hJoin').click(); };
+$('hRoomName').onkeydown = e => { if (e.key==='Enter') $('hCreate').click(); };
+
+async function enterRoom(code){
+  const { data, error } = await sb.from('tier_salas').select('*').eq('id', code).maybeSingle();
+  if (error || !data){
+    toast('Sala não encontrada'); history.replaceState(null,'',location.pathname);
+    $('home').classList.remove('hidden'); $('app').classList.add('hidden'); return;
+  }
+  sala = data;
+  $('home').classList.add('hidden'); $('app').classList.remove('hidden');
+  $('roomName').textContent = sala.nome; $('roomCode').textContent = sala.id; $('meName').textContent = me;
+  document.title = sala.nome + ' · Tier List da Galera';
+  await loadAll();
+  subscribe();
+  setCat(cat);
+}
+
+async function loadAll(){
+  const [f, l] = await Promise.all([
+    sb.from('tier_filmes').select('*').eq('sala_id', sala.id).order('created_at'),
+    sb.from('tier_listas').select('*').eq('sala_id', sala.id)
+  ]);
+  itens = f.data || [];
+  listas = {};
+  (l.data || []).forEach(r => listas[LK(r.categoria || 'tela', r.pessoa)] = r.tiers);
+  for (const c of Object.keys(CATS)){
+    const mine = listas[LK(c, me)];
+    myTiers[c] = mine ? structuredClone(mine) : freshTiers();
+    if (!mine){ listas[LK(c, me)] = myTiers[c]; scheduleSave(c, 0); }
+  }
+}
+
+function subscribe(){
+  if (channel) sb.removeChannel(channel);
+  channel = sb.channel('sala-' + sala.id)
+    .on('postgres_changes', {event:'*', schema:'public', table:'tier_filmes', filter:'sala_id=eq.' + sala.id}, p => {
+      if (p.eventType === 'INSERT'){ if (!itens.find(x=>x.id===p.new.id)) itens.push(p.new); }
+      else if (p.eventType === 'DELETE'){ itens = itens.filter(x => x.id !== p.old.id); }
+      render();
+    })
+    .on('postgres_changes', {event:'*', schema:'public', table:'tier_listas', filter:'sala_id=eq.' + sala.id}, p => {
+      const r = p.new; if (!r || !r.pessoa) return;
+      const c = r.categoria || 'tela';
+      if (r.pessoa === me){
+        if (Date.now() < (savingUntil[c]||0) || saveTimers[c]) return; // mudança feita aqui mesmo
+        myTiers[c] = structuredClone(r.tiers);
+      }
+      listas[LK(c, r.pessoa)] = r.tiers;
+      render();
+    })
+    .subscribe();
+}
+
+/* ================= SALVAR ================= */
+function scheduleSave(c = cat, delay = 500){
+  $('saveStatus').textContent = 'Salvando…';
+  clearTimeout(saveTimers[c]);
+  saveTimers[c] = setTimeout(async () => {
+    saveTimers[c] = null;
+    savingUntil[c] = Date.now() + 2500;
+    listas[LK(c, me)] = structuredClone(myTiers[c]);
+    const { error } = await sb.from('tier_listas').upsert(
+      { sala_id: sala.id, pessoa: me, categoria: c, tiers: myTiers[c], updated_at: new Date().toISOString() },
+      { onConflict: 'sala_id,pessoa,categoria' });
+    $('saveStatus').textContent = error ? '⚠ Erro ao salvar' : '✓ Salvo';
+    if (!error) renderNav();
+  }, delay);
+}
+
+/* ================= ABAS E VIEWS ================= */
+function setCat(c){
+  cat = c;
+  history.replaceState(null, '', location.pathname + '?sala=' + sala.id + (c === 'jogos' ? '&aba=jogos' : ''));
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.cat === c));
+  $('types').classList.toggle('hidden', c !== 'tela');
+  $('q').placeholder = c === 'jogos' ? 'Ex.: God of War, Zelda, Minecraft, GTA San Andreas...' : 'Ex.: O Poderoso Chefão, Breaking Bad, Naruto...';
+  $('q').value = ''; lastResults = []; $('results').innerHTML = '';
+  render();
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => setCat(b.dataset.cat));
+document.querySelectorAll('#types button').forEach(b => b.onclick = () => {
+  tipoBusca = b.dataset.t;
+  document.querySelectorAll('#types button').forEach(x => x.classList.toggle('active', x === b));
+  if ($('q').value.trim()) doSearch();
+});
+
+function setView(v){
+  view = v;
+  $('side').classList.remove('open');
+  render();
+}
+document.querySelectorAll('#side [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+
+function render(){
+  document.querySelectorAll('#side [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  renderNav();
+  const isGroup = view === 'group', mine = view === 'me';
+  $('viewBoard').classList.toggle('hidden', isGroup);
+  $('viewGroup').classList.toggle('hidden', !isGroup);
+  ['addTier','resetTiers'].forEach(id => $(id).classList.toggle('hidden', !mine));
+  $('download').classList.toggle('hidden', isGroup);
+  $('poolSection').classList.toggle('hidden', !mine);
+  $('searchSection').classList.toggle('hidden', !mine);
+  const sufixo = ' · ' + CATS[cat];
+  if (isGroup){ $('viewTitle').textContent = 'Resultado do grupo' + sufixo; renderGroup(); return; }
+  if (mine){ $('viewTitle').textContent = 'Minha tier list' + sufixo; renderBoard(myTiers[cat], true); renderPool(); }
+  else {
+    const p = view.slice(2);
+    $('viewTitle').textContent = 'Tier list de ' + p + sufixo;
+    renderBoard(tiersOf(cat, p), false);
+  }
+  renderResults();
+}
+
+function renderNav(){
+  const nav = $('peopleNav');
+  const nomes = [...new Set(Object.keys(listas).map(k => k.split('|').slice(1).join('|')))].filter(n => n !== me).sort((a,b)=>a.localeCompare(b));
+  if (!nomes.length){ nav.innerHTML = '<div class="empty" style="padding:6px 2px">Ninguém mais entrou ainda. Manda o link! 😉</div>'; return; }
+  nav.innerHTML = nomes.map(n => {
+    const c = tiersOf(cat, n).reduce((s,t)=>s+(t.itens||[]).length,0);
+    return `<button class="navbtn ${view==='p:'+n?'active':''}" data-p="${esc(n)}"><span class="dot"></span>${esc(n)}<span class="cnt">${c}</span></button>`;
+  }).join('');
+  nav.querySelectorAll('[data-p]').forEach(b => b.onclick = () => setView('p:' + b.dataset.p));
+}
+
+const itemById = id => itens.find(f => f.id === id);
+
+function itemCard(f, canDelete){
+  const tipo = TIPO_LABEL[f.tipo] ? ' · ' + TIPO_LABEL[f.tipo] : '';
+  const img = f.poster ? `<img src="${esc(f.poster)}" alt="" crossorigin="anonymous" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=noimg>'+this.parentNode.title+'</div>'">` : `<div class="noimg">${esc(f.titulo)}</div>`;
+  return `<div class="film" data-id="${f.id}" title="${esc(f.titulo)}${f.ano?' ('+esc(f.ano)+')':''}${esc(tipo)}${f.adicionado_por?' — por '+esc(f.adicionado_por):''}">
+    ${img}<div class="tip">${esc(f.titulo)}${f.ano?' ('+esc(f.ano)+')':''}</div>
+    ${canDelete?'<button class="del" title="Remover do acervo">✕</button>':''}</div>`;
+}
+
+function renderBoard(tiers, editable){
+  sortables.forEach(s => s.destroy()); sortables = [];
+  const board = $('board');
+  board.classList.toggle('readonly', !editable);
+  board.innerHTML = tiers.map(t => `
+    <div class="tier" data-tid="${t.id}">
+      <div class="tlabel" style="background:${esc(t.cor)}" ${editable?'contenteditable="true" spellcheck="false" title="Clique para renomear"':''}>${esc(t.nome)}</div>
+      <div class="titems">${(t.itens||[]).map(itemById).filter(Boolean).map(f => itemCard(f,false)).join('')}</div>
+      ${editable ? `<div class="tctrl">
+        <input type="color" value="${esc(t.cor)}" title="Cor">
+        <button data-a="up" title="Subir">▲</button>
+        <button data-a="down" title="Descer">▼</button>
+        <button data-a="del" title="Apagar linha">✕</button>
+      </div>` : ''}
+    </div>`).join('') || '<div class="empty">Essa pessoa ainda não montou a lista desta aba.</div>';
+
+  if (!editable) return;
+  const mt = myTiers[cat];
+  board.querySelectorAll('.tier').forEach(row => {
+    const t = mt.find(x => x.id === row.dataset.tid);
+    const lab = row.querySelector('.tlabel');
+    lab.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); lab.blur(); } };
+    lab.onblur = () => { const v = lab.textContent.trim().slice(0,40) || '?'; if (v !== t.nome){ t.nome = v; scheduleSave(); } lab.textContent = v; };
+    const col = row.querySelector('input[type=color]');
+    col.oninput = () => { lab.style.background = col.value; };
+    col.onchange = () => { t.cor = col.value; scheduleSave(); };
+    row.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
+      const i = mt.indexOf(t);
+      if (b.dataset.a === 'up' && i > 0){ [mt[i-1], mt[i]] = [mt[i], mt[i-1]]; }
+      else if (b.dataset.a === 'down' && i < mt.length-1){ [mt[i+1], mt[i]] = [mt[i], mt[i+1]]; }
+      else if (b.dataset.a === 'del'){
+        if (!confirm(`Apagar a linha "${t.nome}"? Os itens dela voltam pro acervo.`)) return;
+        mt.splice(i, 1);
+      } else return;
+      scheduleSave(); render();
+    });
+    sortables.push(makeSortable(row.querySelector('.titems')));
+  });
+}
+
+function poolInfo(){
+  const used = new Set(myTiers[cat].flatMap(t => t.itens || []));
+  const todos = itensCat();
+  return { livres: todos.filter(f => !used.has(f.id)), total: todos.length };
+}
+function updatePoolHint(){
+  const { livres, total } = poolInfo();
+  $('poolHint').textContent = total ? `— ${livres.length} sem tier · ${total} no total · arraste para uma tier` : '— vazio: pesquise aqui embaixo e clique para adicionar';
+}
+function renderPool(){
+  const { livres } = poolInfo();
+  const pool = $('pool');
+  pool.innerHTML = livres.map(f => itemCard(f, true)).join('');
+  updatePoolHint();
+  pool.querySelectorAll('.del').forEach(b => {
+    b.onpointerdown = e => e.stopPropagation();
+    b.onclick = async e => {
+      e.stopPropagation();
+      const id = b.closest('.film').dataset.id; const f = itemById(id);
+      if (!confirm(`Remover "${f.titulo}" do acervo da sala? Some para todo mundo.`)) return;
+      const { error } = await sb.from('tier_filmes').delete().eq('id', id);
+      if (error) return toast('Erro: ' + error.message);
+      itens = itens.filter(x => x.id !== id); render();
+    };
+  });
+  sortables.push(makeSortable(pool));
+}
+
+function makeSortable(el){
+  return Sortable.create(el, {
+    group: 'tier-' + cat, animation: 120, filter: '.del', preventOnFilter: false,
+    delay: 120, delayOnTouchOnly: true, ghostClass: 'sortable-ghost',
+    onEnd: () => {
+      myTiers[cat].forEach(t => {
+        const row = document.querySelector(`.tier[data-tid="${t.id}"] .titems`);
+        if (row) t.itens = [...row.querySelectorAll('.film')].map(x => x.dataset.id);
+      });
+      scheduleSave(); renderNav(); updatePoolHint();
+    }
+  });
+}
+
+/* ---------- Resultado do grupo ---------- */
+function renderGroup(){
+  const pessoas = Object.entries(listas)
+    .filter(([k, t]) => k.startsWith(cat + '|') && (t||[]).some(x => (x.itens||[]).length))
+    .map(([k, t]) => [k.slice(cat.length + 1), t]);
+  const stats = {};
+  pessoas.forEach(([p, tiers]) => {
+    const n = tiers.length;
+    tiers.forEach((t, i) => (t.itens||[]).forEach(id => {
+      const s = n > 1 ? (n-1-i)/(n-1)*100 : 100;
+      (stats[id] ||= {sum:0, votos:[]}); stats[id].sum += s; stats[id].votos.push(`${p}: ${t.nome}`);
+    }));
+  });
+  const rows = Object.entries(stats).map(([id, s]) => ({f: itemById(id), media: s.sum / s.votos.length, votos: s.votos}))
+    .filter(r => r.f).sort((a,b) => b.media - a.media || b.votos.length - a.votos.length);
+  $('groupHint').textContent = `— média de ${pessoas.length} lista(s); 100 = tier mais alta de cada um, 0 = mais baixa`;
+  $('groupList').innerHTML = rows.length ? rows.map((r, i) => `
+    <div class="rank" title="${esc(r.votos.join(' · '))}">
+      <div class="pos">${i+1}</div>
+      ${r.f.poster ? `<img src="${esc(r.f.poster)}" alt="" referrerpolicy="no-referrer">` : '<div class="ph"></div>'}
+      <div class="nm">${esc(r.f.titulo)}${r.f.ano?' ('+esc(r.f.ano)+')':''}<small>${esc(r.votos.join(' · '))}</small></div>
+      <div class="bar"><i style="width:${r.media.toFixed(0)}%"></i></div>
+      <div class="score">${r.media.toFixed(0)}</div>
+    </div>`).join('') : '<div class="empty">Ninguém colocou nada em tier nesta aba ainda.</div>';
+}
+
+/* ================= BUSCA ================= */
+function jsonp(url){
+  return new Promise((resolve, reject) => {
+    const cb = 'cb_' + uid(); const s = document.createElement('script');
+    const timer = setTimeout(() => { cleanup(); reject(new Error('timeout')); }, 9000);
+    function cleanup(){ clearTimeout(timer); delete window[cb]; s.remove(); }
+    window[cb] = d => { cleanup(); resolve(d); };
+    s.onerror = () => { cleanup(); reject(new Error('falha')); };
+    s.src = url + '&callback=' + cb; document.head.appendChild(s);
+  });
+}
+async function getJSON(url, ms = 9000){
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+
+// Filmes: catálogo do iTunes (Brasil + EUA), aceita título em PT ou EN
+async function buscaFilmes(q){
+  const base = 'https://itunes.apple.com/search?media=movie&entity=movie&limit=15&term=' + encodeURIComponent(q);
+  const res = await Promise.allSettled([jsonp(base + '&country=BR&lang=pt_br'), jsonp(base + '&country=US')]);
+  const out = [];
+  res.forEach(r => { if (r.status === 'fulfilled') (r.value.results || []).forEach(m => out.push({
+    titulo: m.trackName, ano: (m.releaseDate || '').slice(0,4), tipo: 'filme',
+    poster: (m.artworkUrl100 || '').replace(/\/\d+x\d+bb\./, '/400x600bb.')
+  })); });
+  return out;
+}
+// Séries: TVmaze
+async function buscaSeries(q){
+  const d = await getJSON('https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(q));
+  return d.slice(0, 12).map(({show: s}) => ({
+    titulo: s.name, ano: (s.premiered || '').slice(0,4), tipo: (s.type === 'Animation' && s.language === 'Japanese') ? 'anime' : 'serie',
+    poster: s.image ? (s.image.medium || s.image.original).replace('http://','https://') : ''
+  }));
+}
+// Animes: Jikan (MyAnimeList)
+async function buscaAnimes(q){
+  const d = await getJSON('https://api.jikan.moe/v4/anime?sfw=true&limit=12&q=' + encodeURIComponent(q), 7000);
+  return (d.data || []).map(a => ({
+    titulo: a.title_english || a.title, ano: a.year ? String(a.year) : ((a.aired && a.aired.from) || '').slice(0,4), tipo: 'anime',
+    poster: (a.images && (a.images.webp?.large_image_url || a.images.jpg?.large_image_url || a.images.jpg?.image_url)) || ''
+  }));
+}
+// Wikipedia (inglês) com capa oficial — usado para jogos e como reforço
+async function buscaWiki(q, template, tipo){
+  const url = 'https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=12'
+    + '&prop=pageimages|pageprops&ppprop=disambiguation&piprop=thumbnail&pithumbsize=400&pilicense=any&gsrsearch='
+    + encodeURIComponent(q + ' hastemplate:"' + template + '"');
+  const d = await getJSON(url);
+  const pages = Object.values((d.query && d.query.pages) || {}).sort((a,b) => a.index - b.index);
+  return pages.filter(p => p.thumbnail).map(p => {
+    const m = p.title.match(/^(.*?)\s*\((?:(\d{4})\s*)?(?:film|video game|TV series|anime|game|series)?[^)]*\)$/i);
+    return { titulo: m ? m[1] : p.title, ano: (m && m[2]) || '', tipo, poster: p.thumbnail.source.split('?')[0] };
+  });
+}
+
+async function doSearch(){
+  const q = $('q').value.trim(); if (!q) return;
+  $('results').innerHTML = '<div class="empty">Buscando…</div>';
+  const fontes = [];
+  if (cat === 'jogos'){
+    fontes.push(buscaWiki(q, 'Infobox video game', 'jogo'));
+  } else {
+    const t = tipoBusca;
+    if (t === 'tudo' || t === 'filme') fontes.push(buscaFilmes(q));
+    if (t === 'tudo' || t === 'serie') fontes.push(buscaSeries(q));
+    if (t === 'tudo' || t === 'anime') fontes.push(buscaAnimes(q));
+    if (t === 'filme') fontes.push(buscaWiki(q, 'Infobox film', 'filme'));
+    if (t === 'serie') fontes.push(buscaWiki(q, 'Infobox television', 'serie'));
+    if (t === 'anime') fontes.push(buscaWiki(q, 'Infobox animanga/Header', 'anime'));
+  }
+  const res = await Promise.allSettled(fontes);
+  // intercala os resultados das fontes para não ficar só de uma
+  const listasR = res.filter(r => r.status === 'fulfilled').map(r => r.value);
+  const out = [], seen = new Set();
+  for (let i = 0; i < 40; i++) listasR.forEach(l => { const r = l[i]; if (!r || !r.titulo) return;
+    const k = normKey(r.titulo, r.ano); if (seen.has(k)) return; seen.add(k); out.push(r); });
+  lastResults = out.slice(0, 36);
+  if (!lastResults.length){
+    $('results').innerHTML = '<div class="empty">Nada encontrado. Tenta o nome em inglês, outro tipo, ou adiciona manualmente aqui embaixo.</div>';
+    return;
+  }
+  renderResults();
+}
+function renderResults(){
+  if (!lastResults.length) return;
+  const have = new Set(itensCat().map(f => normKey(f.titulo, f.ano)));
+  $('results').innerHTML = lastResults.map((r, i) => `
+    <div class="res ${have.has(normKey(r.titulo, r.ano)) ? 'added' : ''}" data-i="${i}">
+      ${r.poster ? `<img src="${esc(r.poster)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<img alt="">'}
+      ${cat === 'tela' && TIPO_LABEL[r.tipo] ? `<span class="badge">${TIPO_LABEL[r.tipo]}</span>` : ''}
+      <div class="info">${esc(r.titulo)}<br><small>${esc(r.ano)}</small></div>
+    </div>`).join('');
+  $('results').querySelectorAll('.res:not(.added)').forEach(el => el.onclick = () => addItem(lastResults[+el.dataset.i], el));
+}
+$('qBtn').onclick = doSearch;
+$('q').onkeydown = e => { if (e.key === 'Enter') doSearch(); };
+
+async function addItem(r, el){
+  if (itensCat().some(f => normKey(f.titulo, f.ano) === normKey(r.titulo, r.ano))) return toast('Esse já está no acervo');
+  if (el) el.classList.add('added');
+  const { data, error } = await sb.from('tier_filmes').insert({
+    sala_id: sala.id, categoria: cat, tipo: r.tipo || (cat === 'jogos' ? 'jogo' : null),
+    titulo: r.titulo.slice(0,200), ano: (r.ano||'').slice(0,10), poster: (r.poster||'').slice(0,500), adicionado_por: me
+  }).select().single();
+  if (error){ if (el) el.classList.remove('added'); return toast('Erro: ' + error.message); }
+  if (!itens.find(x => x.id === data.id)) itens.push(data);
+  toast(`"${r.titulo}" entrou no acervo`);
+  renderPool(); renderResults();
+}
+$('mAdd').onclick = () => {
+  const t = $('mTitle').value.trim(); if (!t) return toast('Coloca o título');
+  const img = $('mImg').value.trim();
+  if (img && !/^https:\/\//i.test(img)) return toast('O link da imagem precisa começar com https://');
+  addItem({ titulo: t, ano: '', poster: img, tipo: cat === 'jogos' ? 'jogo' : (tipoBusca !== 'tudo' ? tipoBusca : null) });
+  $('mTitle').value = ''; $('mImg').value = '';
+};
+
+/* ================= BOTÕES GERAIS ================= */
+$('addTier').onclick = () => {
+  const mt = myTiers[cat];
+  mt.push({ id: uid(), nome: 'Nova', cor: PALETTE[mt.length % PALETTE.length], itens: [] });
+  scheduleSave(); render();
+};
+$('resetTiers').onclick = () => {
+  if (!confirm('Voltar para S, A, B, C, D nesta aba e devolver tudo pro acervo?')) return;
+  myTiers[cat] = freshTiers(); scheduleSave(); render();
+};
+$('copyLink').onclick = async () => {
+  const link = location.origin + location.pathname + '?sala=' + sala.id;
+  try { await navigator.clipboard.writeText(link); toast('Link copiado! Manda pra galera'); }
+  catch { prompt('Copie o link:', link); }
+};
+$('changeName').onclick = () => {
+  const n = prompt('Seu nome nesta sala (se já existir uma lista com esse nome, ela vira a sua):', me);
+  if (!n || !n.trim() || n.trim() === me) return;
+  localStorage.setItem('tl_nome', n.trim().slice(0,40)); location.reload();
+};
+$('leave').onclick = () => { if (channel) sb.removeChannel(channel); location.href = location.pathname; };
+$('menuBtn').onclick = () => $('side').classList.toggle('open');
+$('download').onclick = async () => {
+  try {
+    const canvas = await html2canvas($('board'), { backgroundColor: '#171a21', useCORS: true, scale: 2 });
+    const a = document.createElement('a');
+    a.download = ($('viewTitle').textContent + ' - ' + sala.nome).replace(/[^\w\- À-ú]/g,'') + '.png';
+    a.href = canvas.toDataURL('image/png'); a.click();
+  } catch(e){ toast('Não deu pra gerar a imagem. Tira um print 😅'); }
+};
+
+init();
+</script>
+</body>
+</html>
