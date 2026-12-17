@@ -118,6 +118,7 @@ details summary{cursor:pointer}
 #drop{position:absolute;left:14px;right:14px;top:calc(100% - 8px);background:var(--panel);border:1px solid var(--acc);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:10px;max-height:62vh;overflow:auto}
 .drophead{display:flex;align-items:center;justify-content:space-between;min-height:24px;position:sticky;top:-10px;background:var(--panel);margin:-10px -10px 6px;padding:6px 10px;z-index:2}
 #drop #results{margin-top:0}
+#results .empty{grid-column:1/-1}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:14px;z-index:99;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 #menuBtn{display:none}
 
@@ -635,8 +636,12 @@ function classifica(desc){
 async function buscaPrefixo(q, lang){
   const d = await getJSON(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=prefixsearch&gpslimit=20&redirects=1`
     + `&prop=pageimages|description${lang === 'pt' ? '|langlinks&lllang=en' : ''}&piprop=thumbnail&pithumbsize=400&pilicense=any&gpssearch=` + encodeURIComponent(q), 5000);
+  // no PT muitos filmes ficam com o nome em inglês e o nome em português vira redirecionamento:
+  // usa o redirecionamento (o que a pessoa digitou) como título exibido
+  const apelido = {}; ((d.query && d.query.redirects) || []).forEach(r => { if (!apelido[r.to]) apelido[r.to] = r.from; });
   let pages = Object.values((d.query && d.query.pages) || {}).sort((x,y) => x.index - y.index)
     .map(p => ({ p, tipo: classifica((p.description || '') + ' ' + p.title) })).filter(x => x.tipo);
+  if (lang === 'pt') pages.forEach(x => { if (apelido[x.p.title]) { x.p.apelido = apelido[x.p.title]; } });
   if (lang === 'pt'){
     // a Wikipédia PT quase não tem capa: busca a imagem na página em inglês
     const semImg = pages.filter(x => !x.p.thumbnail && x.p.langlinks);
@@ -648,7 +653,7 @@ async function buscaPrefixo(q, lang){
     }
   }
   return pages.filter(x => x.p.thumbnail).map(({p, tipo}) => {
-    const m = p.title.match(/^(.*?)\s*\(([^)]*)\)$/);
+    const m = (p.apelido || p.title).match(/^(.*?)\s*\(([^)]*)\)$/) || (p.apelido ? [null, p.apelido, ''] : p.title.match(/^(.*?)\s*\(([^)]*)\)$/));
     const ano = (((m && m[2]) || '') + ' ' + (p.description || '')).match(/\b(19|20)\d{2}\b/);
     return { titulo: m ? m[1] : p.title, ano: ano ? ano[0] : '', tipo, poster: p.thumbnail.source.split('?')[0] };
   });
@@ -733,7 +738,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') abreDrop(fal
 document.addEventListener('pointerdown', e => { if (!$('searchSection').contains(e.target)) abreDrop(false); });
 $('qBtn').onclick = doSearch;
 $('q').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); doSearch(); } };
-$('q').oninput = () => { clearTimeout(buscaTimer); buscaTimer = setTimeout(doSearch, 300); };
+$('q').oninput = () => { clearTimeout(buscaTimer); buscaTimer = setTimeout(doSearch, 400); };
 
 async function addItem(r, el){
   if (itensCat().some(f => normKey(f.titulo, f.ano) === normKey(r.titulo, r.ano))) return toast('Esse já está no acervo');
